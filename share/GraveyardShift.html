@@ -21639,6 +21639,9 @@ const SITE_LOOT = {
 };
 // how many real seconds a minute of the site's day takes (8 AM to midnight: a little over half an hour)
 const SEC_PER_MIN = 2;
+// where each creature comes from (by the kind of room; see hostSpawnInterior) and what counts as already being on someone
+const SPAWN_HOME = { crawler: ['machine', 'boiler', 'storage'], roach: ['storage', 'boiler', 'machine', 'lockers'], sister: ['morgue', 'lab', 'lockers', 'office'], mannequin: ['storage', 'morgue', 'lockers', 'office'], leech: ['boiler', 'machine', 'storage'] };
+const HUNTING = new Set(['charge', 'chase', 'hunt', 'drawn', 'drag']);
 const SELL_RATE = [1.0, 0.85, 0.7, 0.5];
 const PROTO = 22;
 // the ship's flights between orbit and the ground (seconds, metres)
@@ -23460,7 +23463,7 @@ const G = {
     }
     return out;
   },
-  hostSpawnInterior(type, force, minDist = 16) {
+  hostSpawnInterior(type, force, minDist = 16, ahead = false) {
     const site = SITES[G.round.site], fac = G.fac;
     if (!type) {
       const counts = {}; let power = 0, n = 0;
@@ -23487,6 +23490,17 @@ const G = {
     }
     const players = G.alivePlayers().filter((p) => p.zone === 'in');
     const far = (x, z) => players.every((p) => Math.hypot(p.pos.x - x, p.pos.z - z) > minDist);
+    // (ahead: within a long walk of someone, on their floor or below it, not anywhere in the building)
+    const lvOf = (p) => fac.levelAt(p.pos.x, p.pos.z, p.pos.y);
+    const reach = (x, z, lv) => !ahead || !players.length || players.some((p) => Math.hypot(p.pos.x - x, p.pos.z - z) < 50 && lv >= lvOf(p));
+    // each comes from somewhere that suits it: Crawlers and roaches out of the vents in the machinery, boiler rooms and
+    // stores; the Sisters from the wards and the morgue; the Pale from wherever's darkest; a Mannequin stands among the
+    // junk of a store, a morgue or the lockers, as if it had always been there; the Seep pools in the lowest corridors
+    const power = !G.round || G.round.power;
+    const roomOf = (id) => fac.rooms[id];
+    const roomAt = (i, j) => fac.rooms.find((q) => i >= q.i && i < q.i + q.w && j >= q.j && j < q.j + q.h);
+    const home = SPAWN_HOME[type];
+    const suits = (room, x, z) => type === 'pale' ? fac.nearestLampDist(x, z, power) > 7 : !!(home && room && home.includes(room.type));
     // where: out of a vent for most things; a mannequin only somewhere in the lower half of the building; the Seep out
     // in a corridor (it's far too big for a vent)
     // (the Executioner, up from below: from the bottom floor, and far too big for a vent)
@@ -23494,10 +23508,23 @@ const G = {
     if (type === 'clown') { G.round.clownN = 1; minDist = Math.max(minDist, 40); }
     if (type === 'mannequin' && fac.levels < 2) return;
     // (the leeches mostly down in the lower half, where the infestation's got hold)
-    let minLv = type === 'executioner' ? fac.levels - 1 : type === 'mannequin' || type === 'clown' || (type === 'leech' && R0.chance(0.7)) ? Math.max(1, Math.floor(fac.levels / 2)) : 0;
+    let minLv = type === 'executioner' ? fac.levels - 1 : type === 'slime' ? Math.max(0, fac.levels - 2) : type === 'mannequin' || type === 'clown' || (type === 'leech' && R0.chance(0.7)) ? Math.max(1, Math.floor(fac.levels / 2)) : 0;
     let spot = null;
-    const vents = wide ? [] : R0.shuffle(fac.vents.slice());
-    for (const v of vents) if (far(v.x, v.z) && fac.levelAt(v.x, v.z, v.y) >= minLv) { spot = { x: v.x + v.nx * 1.2, z: v.z + v.nz * 1.2, vent: v }; break; }
+    // (a Mannequin doesn't come out of a vent: it's found standing in a room)
+    const vents = wide || type === 'mannequin' ? [] : R0.shuffle(fac.vents.slice());
+    // (most times the vents that suit it first, then the rest: a vent anywhere rather than none; and not always, so a
+    // plant with only the one vent that suits it doesn't send everything out of it)
+    if (R0.chance(0.7)) { const pref = new Map(vents.map((v) => [v, suits(roomOf(v.room), v.x, v.z) ? 1 : 0])); vents.sort((a, b) => pref.get(b) - pref.get(a)); }
+    for (const pass of [true, false]) {
+      for (const v of vents) { const lv = fac.levelAt(v.x, v.z, v.y); if (far(v.x, v.z) && lv >= minLv && (!pass || reach(v.x, v.z, lv))) { spot = { x: v.x + v.nx * 1.2, z: v.z + v.nz * 1.2, vent: v }; break; } }
+      // (no vent for it: a tile that suits it, then any tile; ahead of the crew if it can be)
+      if (!vents.length) for (const fit of [true, false]) {
+        if (spot) break;
+        const p = fac.randomWalkable(R0, (q) => { const lv = fac.lvl[fac.idx(q.i, q.j)]; return far(q.x, q.z) && lv >= minLv && (!pass || reach(q.x, q.z, lv)) && (!wide || fac.grid[fac.idx(q.i, q.j)] === 1) && (!fit || !home && type !== 'pale' || suits(roomAt(q.i, q.j), q.x, q.z)); }, minLv ? { lv: minLv } : null);
+        if (p) spot = { x: p.x, z: p.z };
+      }
+      if (spot) break;
+    }
     // (nowhere down there far enough from everyone: anywhere below the ground floor will do)
     for (let tries = 0; !spot && tries < 2; tries++, minLv = Math.min(minLv, 1)) {
       const p = fac.randomWalkable(R0, (q) => far(q.x, q.z) && fac.lvl[fac.idx(q.i, q.j)] >= minLv && (!wide || fac.grid[fac.idx(q.i, q.j)] === 1), minLv ? { lv: minLv } : null);
@@ -23894,9 +23921,29 @@ const G = {
       // every person dead: the autopilot brings the ship home, as soon as any bots still standing are back aboard
       const alive = G.alivePlayers();
       if (!alive.some((p) => !p.bot) && alive.every((p) => G.inShip(p))) { r.allDeadT += dt; if (r.allDeadT > 4) { G.hostDepart('dead'); return; } }
-      // spawns
+      // spawns. The pace builds through the day: about one try every eighty seconds in the morning, every forty by the
+      // evening. While something is already on one of you, the next waits; and when it's been quiet too long for
+      // whoever's inside (nothing within twenty metres of any of you for a couple of minutes), the next comes sooner,
+      // somewhere ahead of you in the building rather than anywhere at all
+      const inside = alive.filter((p) => p.zone === 'in');
+      let busy = false, near = false;
+      for (const m of G.monsters.values()) {
+        if (m.dead || m.def.zone !== 'in') continue;
+        if (HUNTING.has(m.state)) busy = true;
+        if (inside.some((p) => Math.hypot(p.pos.x - m.pos.x, p.pos.z - m.pos.z) < 20 && Math.abs(p.pos.y - m.pos.y) < 3)) near = true;
+      }
+      r.quietT = near || !inside.length ? 0 : (r.quietT || 0) + dt;
       r.spawnT -= dt;
-      if (r.spawnT <= 0) { r.spawnT = (55 + Math.random() * 50) * (1 - clamp((r.time - 480) / 960, 0, 1) * 0.35); G.hostSpawnInterior(null, false); }
+      if (r.quietT > 120 && r.spawnT > 4) r.spawnT = 4;
+      if (r.spawnT <= 0) {
+        if (busy) r.spawnT = 12;
+        else {
+          const k = clamp((r.time - 480) / 900, 0, 1);
+          r.spawnT = (80 - 38 * k) * (0.75 + Math.random() * 0.5);
+          G.hostSpawnInterior(null, false, 16, r.quietT > 120);
+          r.quietT = 0;
+        }
+      }
       // a nest: its brood (nestPool, still inside it) pour out of its crown when anyone comes into its room or near it in
       // sight of it, one after another; left alone, it breeds them back up
       const nest = G.fac.nest;

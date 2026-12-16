@@ -15339,8 +15339,10 @@ class Monster {
   // someone keeping still a few steps off isn't there to it) and it hears, footsteps best. Once it has you it screeches,
   // which brings any other of its kind near enough to hear (round by another way), then charges at where you're going,
   // dead straight, turning badly. Lose it and it runs on the way you were going, then noses through the nearest rooms.
+  // the power out (a blackout, or the core pulled): the building's theirs. Every one of them is a little bolder in it
+  dark() { return !!this.g.round && !this.g.round.power; }
   ai_crawler(dt) {
-    const fac = this.g.fac;
+    const fac = this.g.fac, dark = this.dark();
     this.scanT -= dt;
     const feel = () => {
       if (this.scanT > 0) return null;
@@ -15348,9 +15350,10 @@ class Monster {
       const f = this.forward(); let best = null, bd = Infinity;
       for (const p of this.playersIn()) {
         const dx = p.pos.x - this.pos.x, dz = p.pos.z - this.pos.z, d = Math.hypot(dx, dz);
-        if (d > 22 || Math.abs(p.pos.y - this.pos.y) > 2.5) continue;
+        // (in a blackout it feels for you further off, and keeping still is no use within a few steps of it)
+        if (d > (dark ? 28 : 22) || Math.abs(p.pos.y - this.pos.y) > 2.5) continue;
         const e = Brain.P.get(p.id);
-        if (d > 3 && !(e ? e.spd > 1 : p.moving)) continue;
+        if (d > (dark ? 4.5 : 3) && !(e ? e.spd > 1 : p.moving)) continue;
         if (d > 5 && (dx * f.x + dz * f.z) / (d || 1) < 0.15) continue;
         if (d < bd && this.clearTo(p)) { bd = d; best = p; }
       }
@@ -15369,9 +15372,9 @@ class Monster {
         if (this.state === 'roam') {
           // (wandering, it keeps to where the crew have been)
           if (!this.goal || this.st > 18) { this.goal = this.randomGoal(6, 30, null, (k) => 1 + 4 * Brain.heat(k)); this.st = 0; }
-          if (this.moveTo(this.goal.x, this.goal.z, 2.2, dt) < 1) this.goal = null;
+          if (this.moveTo(this.goal.x, this.goal.z, dark ? 3.2 : 2.2, dt) < 1) this.goal = null;
         } else if (this.state === 'investigate') {
-          const rem = this.moveTo(this.goal.x, this.goal.z, 3.6, dt, { gy: this.goal.y });
+          const rem = this.moveTo(this.goal.x, this.goal.z, dark ? 4.6 : 3.6, dt, { gy: this.goal.y });
           if (rem < 1.2 || this.st > 9) {
             if (this.flank) { this.goal = this.flank; this.flank = null; this.st = 0; }
             else { this.setState('search'); this.plan = this.sweepPlan(this.goal); this.planT = 0; }
@@ -15547,7 +15550,7 @@ class Monster {
     if (this.moveTo(g.x, g.z, speed, dt, { gy: g.y }) < 1.2 || this.planT > 8) { this.plan.shift(); this.planT = 0; }
   }
   ai_pale(dt) {
-    const fac = this.g.fac;
+    const fac = this.g.fac, dark = this.dark();
     this.seenCd -= dt; this.cool -= dt;
     // (what a glance has stirred up settles again in a minute or so: only looks close together tip it over)
     if (this.state !== 'chase') this.anger = Math.max(0, this.anger - dt * 0.1);
@@ -15602,10 +15605,12 @@ class Monster {
         if (prey === tgt && !Brain.mayKill(this, tgt)) this.creep = Math.min(this.creep, 2.2);
         if (this.creep > 0.9 && !this.breathed) { this.breathed = true; this.g.emitSound('breath', new THREE.Vector3(this.pos.x, this.pos.y + 2.1, this.pos.z), { vol: 1.6, ref: 1.5 }); }
         if (this.creep <= 0) this.breathed = false;
-        if (this.creep > 2.6) { gx = tgt.pos.x; gz = tgt.pos.z; }
+        // (in a blackout it doesn't linger behind you as long before it closes in)
+        const close = dark ? 1.7 : 2.6;
+        if (this.creep > close) { gx = tgt.pos.x; gz = tgt.pos.z; }
         // (unseen and a way off it moves fast; let loose on someone heading home, it gets ahead of them on their way out
         // and waits there, out of their sight)
-        let sp = this.creep > 2.6 ? 2.8 : d > 14 ? (seenByAny ? 3.0 : 6.5) : d > 5 ? 3.0 : 2.4, gy = tgt.pos.y;
+        let sp = this.creep > close ? 2.8 : d > 14 ? (seenByAny ? 3.0 : dark ? 8 : 6.5) : d > 5 ? (dark ? 3.6 : 3.0) : 2.4, gy = tgt.pos.y;
         if (prey === tgt && d > 14 && Brain.homebound(tgt)) {
           if ((this.cutT = (this.cutT || 0) - dt) <= 0) { this.cutT = 2; this.cut = Brain.cutoff(this, tgt, 6.5); }
           if (this.cut) { gx = this.cut.x; gz = this.cut.z; gy = this.cut.y; if (Math.hypot(gx - this.pos.x, gz - this.pos.z) < 1) sp = 0; }
@@ -15616,7 +15621,8 @@ class Monster {
         if (seenByTarget && prey === tgt && Brain.mayKill(this, tgt)) { this.setState('chase'); this.g.emitSound('hiss', this.pos, { vol: 1.2 }); break; }
         if (seenByAny) {
           if (seenByTarget) { if (this.seenCd <= 0) { this.anger += 1; this.seenCd = 1.2; } this.stare += dt; }
-          if (this.anger >= 4) { this.setState('chase'); break; }
+          // (and in the dark it takes less to turn it on you)
+          if (this.anger >= (dark ? 3 : 4)) { this.setState('chase'); break; }
           this.fleeGoal = this.hiddenSpot(tgt); this.setState('flee'); break;
         }
         if (!seenByTarget && this.reaches(tgt, 1.4)) {
@@ -15627,7 +15633,7 @@ class Monster {
       }
       case 'flee': {
         if (seenByTarget) this.stare += dt;
-        if (this.stare > 2.2 || this.anger >= 4) { this.setState('chase'); this.g.emitSound('hiss', this.pos, { vol: 1.2 }); break; }
+        if (this.stare > (dark ? 1.6 : 2.2) || this.anger >= (dark ? 3 : 4)) { this.setState('chase'); this.g.emitSound('hiss', this.pos, { vol: 1.2 }); break; }
         const rem = this.moveTo(this.fleeGoal.x, this.fleeGoal.z, 7.5, dt);
         if ((rem < 1 || this.st > 4) && !seenByAny) this.setState('stalk');
         if (rem < 1 && seenByAny) this.fleeGoal = this.hiddenSpot(tgt);
@@ -15693,7 +15699,7 @@ class Monster {
       case 'drawn': {
         const tgt = this.target != null ? this.g.players.get(this.target) : null;
         if (!tgt || !tgt.alive || tgt.zone !== 'in' || !this.lastKnown) { this.setState('stand'); this.target = null; break; }
-        this.extra = tgt.id;
+        this.extra = tgt.id; this.underRed = false;
         // (jerking along: a lurch, a stop, a lurch)
         const go = Math.sin(this.st * 6.3 + this.id) > -0.35 ? 1 : 0.1;
         const rem = this.moveTo(this.lastKnown.x, this.lastKnown.z, 3.7 * go, dt, { gy: this.lastKnown.y });
@@ -15718,9 +15724,23 @@ class Monster {
           if (Math.sin(((1.1 - j.t) / 1.1) * j.n * TAU) > 0.7) this.stepToward(this.pos.x + Math.sin(j.a), this.pos.z + Math.cos(j.a), 2.2, dt, 9); else this.speedNow = 0;
           break;
         }
+        // with the power out they feel the red lamps' warmth and drift in under the nearest one on their floor, and stand
+        // there in its glow: what light there is, they're waiting in it
+        // (looked for again every couple of seconds till there is one: the red comes on a fitting at a time)
+        if (this.dark() && !this.goal && !this.underRed && (this.redT = (this.redT || 0) - dt) <= 0) {
+          let best = null, bd = 18; this.redT = 2;
+          for (const l of fac.lamps) {
+            if (l.state !== 'emergency' || l.noMesh || l.shaft != null || Math.abs(l.fy - this.pos.y) > 1.5) continue;
+            const d = Math.hypot(l.x - this.pos.x, l.z - this.pos.z);
+            if (d < bd && fac.walkable(fac.ti(l.x), fac.tj(l.z))) { bd = d; best = l; }
+          }
+          if (best) this.underRed = true;
+          if (best && bd > 1.2) { this.goal = { x: best.x + Math.sin(this.id) * 0.8, z: best.z + Math.cos(this.id) * 0.8 }; this.st = 0; }
+        }
+        if (!this.dark()) this.underRed = false;
         // now and then a few steps somewhere close by on its own floor, slowly
-        if (!this.goal && this.st > 10 + (this.id % 7) * 2) { this.goal = this.randomGoal(2, 8); this.st = 0; }
-        if (this.goal) { if (this.moveTo(this.goal.x, this.goal.z, 0.8, dt) < 0.6 || this.st > 12) { this.goal = null; this.st = 0; } }
+        if (!this.goal && !(this.dark() && this.underRed) && this.st > 10 + (this.id % 7) * 2) { this.goal = this.randomGoal(2, 8); this.st = 0; }
+        if (this.goal) { if (this.moveTo(this.goal.x, this.goal.z, this.dark() ? 1.3 : 0.8, dt) < 0.6 || this.st > (this.dark() ? 25 : 12)) { this.goal = null; this.st = 0; } }
         else this.speedNow = 0;
       }
     }
@@ -15916,7 +15936,9 @@ class Monster {
       this.setState('hunt');
       // (close to any of you it keeps to a pace a crewmate's screen, a moment behind, can't catch it covering)
       let near = Infinity; for (const p of this.playersIn()) near = Math.min(near, Math.hypot(p.pos.x - this.pos.x, p.pos.z - this.pos.z));
-      const rem = this.moveTo(this.lastKnown.x, this.lastKnown.z, near < 6 ? 4.5 : 9.8, dt, { turn: 20, gy: this.lastKnown.y });
+      // (in a blackout, the whole building dark but for the red, it covers the ground quicker still)
+      const dark = this.dark();
+      const rem = this.moveTo(this.lastKnown.x, this.lastKnown.z, near < 6 ? (dark ? 5.5 : 4.5) : dark ? 12 : 9.8, dt, { turn: 20, gy: this.lastKnown.y });
       if (!this.aware && rem < 1.2) this.memory -= dt * 3;
       // (not let loose on you: it has its hands on you a moment, then stands stock still a while, and is gone)
       if (this.reaches(tgt, 1.05) && !this.strike(tgt, 'mannequin', 25)) { this.obsT = 6; this.target = null; this.goal = this.randomGoal(10, 25); }
@@ -15925,7 +15947,7 @@ class Monster {
       const n = Brain.hear(this, this.cfg.ear);
       if (n) { this.goal = { x: n.x, z: n.z }; this.st = 0; }
       if (!this.goal || this.st > 15) { this.goal = this.randomGoal(8, 30); this.st = 0; }
-      if (this.moveTo(this.goal.x, this.goal.z, n ? 6 : 3.5, dt) < 1) this.goal = null;
+      if (this.moveTo(this.goal.x, this.goal.z, (n ? 6 : 3.5) * (this.dark() ? 1.4 : 1), dt) < 1) this.goal = null;
     }
   }
   ai_leech(dt) {

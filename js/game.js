@@ -706,6 +706,7 @@ const G = {
       // (the craters today's meteors left)
       for (const m of s.round.strikes || []) G.ext.addCrater(m.x, m.z, m.r, m.d, true);
       if (s.round.coreTaken) G.startEmergency(true);
+      else if (s.round.power === false) G.startEmergency(true, true);
       s.doors.forEach((o, i) => { const d = G.fac.doors[i]; if (!d) return; if (o === 2) { G.fac.breakDoor(d); return; } d.open = !!o; d.dir = o === 3 ? -1 : 1; d.anim = o ? 1 : 0; G.fac.applyDoor(d); });
       (s.boxes || []).forEach((o, i) => { const c = G.fac.containers[i]; if (!c) return; c.open = !!o; c.anim = o ? 1 : 0; c.mesh.rotation.y = c.closedRy + c.swing * c.anim; });
       (s.blasts || []).forEach((o, i) => { const d = G.fac.blasts[i]; if (!d) return; d.open = !!o; d.anim = o ? 1 : 0; G.fac.applyBlast(d); });
@@ -1118,9 +1119,11 @@ const G = {
       G.round.power = e.on; if (e.perm) G.round.coreTaken = true;
       const me = G.me();
       if (me && G.zoneOf(me) === 'in') SFX.play(e.on ? 'power_up' : 'power_down', null, { vol: 1 });
+      // (the power back after a blackout: the red fittings go out and every lamp is as it was)
+      if (e.on) G.endEmergency();
       if (G.fac) for (const l of G.fac.lamps) if (l.state !== 'emergency') G.fac.setLampVisual(l, e.on && l.state !== 'off' ? 1 : 0.04);
-      // (the core pulled: the dark, then the emergency circuit, and its alarm)
-      if (e.perm) G.startEmergency(false);
+      // (the core pulled, or a blackout: the dark, then the emergency circuit's red lamps)
+      if (!e.on) G.startEmergency(false, !e.perm);
     },
     toast(e) { HUD.toast(e.text, 2.5); },
     jumpLever() { G.ship.pullJump(); SFX.play('lever', G.ship.jumpPos.clone(), { vol: 1 }); },
@@ -1903,32 +1906,41 @@ const G = {
       const apex = roster.find((t) => ![...G.monsters.values()].some((m) => !m.dead && m.type === t)) || roster[0];
       G.hostSpawnInterior(apex, true);
     } });
-    // and sometimes the alarm brings up something worse, from as far down as the building goes (the more dangerous
+    // and sometimes the dark brings up something worse, from as far down as the building goes (the more dangerous
     // the site, the likelier)
     if (Math.random() < Math.min(0.9, 0.35 + SITES[G.round.site].power * 0.05)) G.timers.push({ t: 20 + Math.random() * 15, fn: () => { if (G.mode === 'site' && ![...G.monsters.values()].some((m) => m.type === 'executioner')) G.hostSpawnInterior('executioner', true, 28); } });
   },
   // The core pulled: every light in the place dies, the emergency circuit's too, and there's nothing but your
   // flashlight. A few seconds on, its main breaker slams home somewhere below and the red lamps come on a fitting at a
   // time, outward from the core room, each with its own clunk: most of the ones that light are failing, a few burn
-  // steady, and many never come on at all (some try, once). Then the old alarm on the circuit starts up and doesn't
-  // stop. (Worked out from the round's seed, so every crewmate sees the same lamps lit; instant: someone joining after
-  // it happened just finds it so.)
-  startEmergency(instant) {
-    const fac = G.fac; if (!fac || fac.emerg) return;
-    const rr = new RNG((G.round.seed * 7 + 31337) >>> 0), core = fac.rooms.find((r) => r.type === 'core');
+  // steady, and many never come on at all (some try, once). No siren: just the dark and the red.
+  // A blackout (temp) brings on the same circuit, but only until the power comes back (endEmergency): nearly every
+  // fitting that lights is failing and flickers. (Worked out from the round's seed, so every crewmate sees the same
+  // lamps lit; instant: someone joining after it happened just finds it so.)
+  startEmergency(instant, temp) {
+    const fac = G.fac; if (!fac) return;
+    if (fac.emerg) { if (temp || !fac.emerg.temp) return; G.endEmergency(); }
+    const rr = new RNG((G.round.seed * 7 + (temp ? 4242 : 31337)) >>> 0), core = fac.rooms.find((r) => r.type === 'core');
     const cl = core ? fac.lamps.filter((l) => l.i >= core.i && l.i < core.i + core.w && l.j >= core.j && l.j < core.j + core.h) : [];
     const c = cl[0] || fac.lamps[0] || { x: 0, y: 0, z: 0 }, reds = [0xff2a14, 0xff3b1e, 0xe8200f, 0xff4a22, 0xd81c10];
-    const E = fac.emerg = { t: instant ? 60 : 0, main: instant, next: 0, horns: [] };
+    const E = fac.emerg = { t: instant ? 60 : 0, main: instant, temp: !!temp };
     for (const l of fac.lamps) {
       const d = Math.hypot(l.x - c.x, l.z - c.z) + Math.abs(l.y - c.y) * 3, x = rr.next();
-      const kind = x < 0.42 ? (rr.chance(0.35) ? 'try' : null) : rr.chance(0.72) ? 'bad' : 'ok';
-      l.em = { at: 3.4 + d * 0.05 + rr.range(0, 0.9), kind, col: rr.pick(reds), dur: rr.range(0.08, 0.35) };
+      const kind = x < (temp ? 0.3 : 0.42) ? (rr.chance(0.35) ? 'try' : null) : rr.chance(temp ? 0.85 : 0.72) ? 'bad' : 'ok';
+      l.em = { at: 3.4 + d * 0.05 + rr.range(0, 0.9), kind, col: rr.pick(reds), dur: rr.range(0.08, 0.35), prev: { state: l.state, color: l.color, power: l.power, bad: l.bad } };
       l.state = 'off'; fac.setLampVisual(l, 0.02);
     }
-    // (the alarm's horns: a few of the fittings that light, spread through the building)
-    for (const l of fac.lamps) if ((l.em.kind === 'ok' || l.em.kind === 'bad') && E.horns.every((h) => Math.hypot(h.x - l.x, h.z - l.z) + Math.abs(h.y - l.y) * 4 > 26)) E.horns.push({ x: l.x, y: l.y, z: l.z });
-    if (!E.horns.length) E.horns.push({ x: c.x, y: c.y, z: c.z });
     if (instant) G.stepEmergency(0);
+  },
+  // the power back on after a blackout: every lamp as it was before it went
+  endEmergency() {
+    const fac = G.fac, E = fac && fac.emerg; if (!E || !E.temp) return;
+    for (const l of fac.lamps) {
+      const p = l.em && l.em.prev; if (!p) continue;
+      Object.assign(l, p); l.em = null;
+      fac.setLampVisual(l, l.state === 'off' ? 0.04 : 1);
+    }
+    fac.emerg = null;
   },
   stepEmergency(dt) {
     const fac = G.fac, E = fac && fac.emerg; if (!E) return;
@@ -1946,18 +1958,6 @@ const G = {
       }
       if (m.kind !== 'try') m.done = true;
       else if (E.t >= m.at + m.dur) { l.state = 'off'; fac.setLampVisual(l, 0.02); m.done = true; }
-    }
-    // the alarm, from whichever horn is nearest (through the walls, muffled, if it's round a corner); now and then it
-    // drops out altogether for a moment, then catches again
-    if (E.t > 3.8 && inside && G.mode === 'site') {
-      E.next -= dt;
-      if (E.next <= 0) {
-        let h = E.horns[0], hd = 1e18;
-        for (const o of E.horns) { const d = (o.x - cam.x) ** 2 + ((o.y - cam.y) * 3) ** 2 + (o.z - cam.z) ** 2; if (d < hd) { hd = d; h = o; } }
-        const gap = Math.random() < 0.12;
-        E.next = 2.0 + Math.random() * 0.5 + (gap ? 0.8 + Math.random() * 2 : 0);
-        if (!gap) SFX.play('em_alarm', new THREE.Vector3(h.x, h.y, h.z), { vol: 1.5, ref: 10, roll: 0.6, rev: 0.9 });
-      }
     }
   },
   hostLand() {

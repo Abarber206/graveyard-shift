@@ -13,7 +13,7 @@ const MON_DEFS = {
   slime: { name: 'The Seep', hp: 9999, zone: 'in', power: 3, radius: 0.55, height: 2.8 },
   sister: { name: 'The Sisters', hp: 3, zone: 'in', power: 2, radius: 0.32, height: 1.75, radio: true },
   bound: { name: 'The Bound', hp: 4, zone: 'in', power: 2, radius: 0.36, height: 1.8, radio: true },
-  // (never one of a site's own: what the core's alarm brings up from below; see G.hostCoreTaken)
+  // (never one of a site's own: what pulling the core brings up from below; see G.hostCoreTaken)
   executioner: { name: 'The Executioner', hp: 9999, zone: 'in', power: 4, radius: 0.55, height: 2.6, radio: true },
   // (like the Seep: what it steers by is a small core; its body is a box as wide as a corridor, see Monster.push)
   clown: { name: 'The Clown', hp: 9999, zone: 'in', power: 4, radius: 0.55, height: 2.9, radio: true },

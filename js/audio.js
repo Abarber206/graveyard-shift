@@ -920,23 +920,6 @@ const SFX = (() => {
         return y;
       }, 24000), 1, (o.rate || 1) * rnd(0.92, 1.08));
     },
-    // the facility's own alarm on the emergency circuit: an old motor siren with its bearings gone, wailing up and
-    // sagging, its horn torn so the cone rattles, a bad contact cutting it in and out. It never quite gets going, and
-    // never stops
-    em_alarm(d, t, o) {
-      smp(d, t, take('em_alarm', 6, () => {
-        const dur = rnd(2.2, 2.7), dr = wander(8, 0.06), base = rnd(330, 420), top = base * rnd(1.6, 2.1);
-        // (where the contact cuts it: a few gaps, some dead, some only weak)
-        const cuts = Array.from({ length: 2 + ((Math.random() * 4) | 0) }, () => { const a = Math.random(); return [a, a + rnd(0.02, 0.12), Math.random() < 0.6 ? 0 : rnd(0.15, 0.4)]; });
-        const gate = (u) => { let k = 1; for (const [a, b, v] of cuts) if (u > a && u < b) k = Math.min(k, v); return k; };
-        const f = (u) => (base + (top - base) * Math.pow(Math.sin(Math.PI * Math.min(1, u * 1.15)), 0.8)) * (1 + dr(u)) * (1 - 0.15 * ramp(u, 0.8, 1));
-        const y = buzz(dur, f, (u) => Math.min(1, u * 8) * Math.min(1, (1 - u) * 6) * gate(u) * (0.75 + 0.25 * Math.sin(u * 60)),
-          [[rnd(700, 820), 1, 0.02], [rnd(1250, 1450), 0.7, 0.012], [rnd(2100, 2500), 0.4, 0.008], [rnd(380, 450), 0.6, 0.03], [3400, 0.2, 0.005]], { duty: 0.12, jit: 0.02, shim: 0.3, clip: rnd(3, 5) });
-        add(y, fric(dur, (u) => f(u) * 0.5, (u) => Math.min(1, u * 8) * gate(u) * 0.6, [[rnd(1800, 2600), 1, 0.01], [rnd(3500, 4500), 0.5, 0.006]], 0.4), 0, 0.3);
-        for (const [a] of cuts) add(y, grains(0.06, 20, 2000, 7000, 0.002), a * dur, 0.25);
-        return bq(y, 'hp', 180);
-      }, 32000), 1, o.rate || 1);
-    },
     metal_bang(d, t) { smp(d, t, take('metal_bang', 3, () => struck({ modes: plate(26, 1.8), f0: rnd(170, 190), T: 2.4, hf: 0.2, tc: 0.0008, glide: 0.02, len: 2.6 }), 24000), 0.6); nz(d, t, 0.12, 0.6, 'lowpass', 1200, 200); },
     drip(d, t) { smp(d, t, take('drip', 5, () => bubble(arr(0.12), 0, rnd(1.6, 2.6))), 1); },
     whisper(d, t) {
@@ -1105,7 +1088,7 @@ const SFX = (() => {
     groan: 1.4, scream: 0.23, bell: 1.5, camflash: 1.3, growler: 0.16, toot: 0.078, horn: 0.3, tinnitus: 1.6,
     pin: 0.67, toy: 0.065, ring: 0.089, chime: 0.17, gong: 1.3, charge: 1.8, creak: 0.16, caw: 0.18, cricket: 0.034,
     owl: 0.27, far_groan: 0.7, pipe_tick: 0.15, zap: 0.71, plink: 0.11, chirp: 0.6, hull_tick: 0.12,
-    em_breaker: 1.5, em_lamp: 0.5, em_alarm: 0.35, heel: 0.9, sister_twitch: 1.2, sister_slash: 1.5, sister_breath: 0.6, bound_groan: 0.65, bound_retch: 0.75, bound_rise: 1, blade_drag: 0.8, blade_lift: 1, blade_floor: 1.4, heavy_step: 1.3, hood_rattle: 0.5
+    em_breaker: 1.5, em_lamp: 0.5, heel: 0.9, sister_twitch: 1.2, sister_slash: 1.5, sister_breath: 0.6, bound_groan: 0.65, bound_retch: 0.75, bound_rise: 1, blade_drag: 0.8, blade_lift: 1, blade_floor: 1.4, heavy_step: 1.3, hood_rattle: 0.5
   };
 
   // ---------- routing ----------
@@ -1373,9 +1356,8 @@ const SFX = (() => {
     for (const surf of ['concrete', 'metal', 'dirt']) quiet('step', { surf });
     for (const mat of ['metal', 'tin', 'glass', 'porcelain', 'wood', 'bone', 'plastic']) quiet('drop', { mat, w: 1 });
     for (const k of Object.keys(S)) if (!['step', 'drop', 'run_far', 'stinger', 'stinger_hi', 'fired'].includes(k)) quiet(k);
-    // (every emergency fitting and every turn of the alarm its own: their takes worked out ahead, as they all come at once)
+    // (every emergency fitting its own: their takes worked out ahead, as they all come at once)
     for (let i = 0; i < 11; i++) quiet('em_lamp');
-    for (let i = 0; i < 5; i++) quiet('em_alarm');
     working = true; setTimeout(work, 200);
   }
   // the orbit chord joining in once its players are ready

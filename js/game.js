@@ -267,7 +267,7 @@ const G = {
   simCam: new THREE.Object3D(),
   // the ship's terminal: who's at it (one at a time), what they last ran and what came back, and what they're typing
   // (drawn on its screen for everyone to read over their shoulder)
-  term: { pid: null, cmd: '', lines: [], typing: '' },
+  term: { pid: null, cmd: '', lines: [], typing: '', top: 0 },
 
   // ======================= setup =======================
   init() {
@@ -294,7 +294,7 @@ const G = {
     for (const it of [...G.items.values()]) G.removeItem(it.id);
     for (const p of G.players.values()) if (p.avatar) p.avatar.dispose();
     for (const c of G.corpses) c.dispose();
-    G.players.clear(); G.items.clear(); G.term = { pid: null, cmd: '', lines: [], typing: '' }; G.monsters.clear(); G.corpses = []; G.myBody = null; Bots.reset();
+    G.players.clear(); G.items.clear(); G.term = { pid: null, cmd: '', lines: [], typing: '', top: 0 }; G.monsters.clear(); G.corpses = []; G.myBody = null; Bots.reset();
     G.noises = []; G.timers = []; G.grenades = []; G.round = null; G.leechOn = null; G.seq = null; G.flicker = 0;
     G.ship.setDoor(false); G.ship.door.t = 0;
     G.flight = null; G.updateFlight(0); G.ship.setLanded(false); SFX.setThrust(0, true, 0);
@@ -859,10 +859,17 @@ const G = {
     join(e) { G.addPlayer(e.p); },
     // someone sat down at the terminal, typed, ran something, or got up: its screen shows it to everyone
     termScr(e) {
-      G.term = { pid: e.pid ?? null, cmd: e.cmd || '', lines: e.lines || [], typing: e.typing || '' };
+      G.term = { pid: e.pid ?? null, cmd: e.cmd || '', lines: e.lines || [], typing: e.typing || '', top: e.top || 0 };
       G.ship.drawTerminal(G.term.pid == null ? null : G.term);
       if (e.pid === G.localId && !HUD.termOpen && e.open) HUD.openTerminal();
       else if (e.pid !== G.localId && HUD.termOpen) HUD.closeTerminal(true);
+    },
+    // (and as they type, or scroll through what came back)
+    termLive(e) {
+      if (G.term.pid == null || G.term.pid !== e.pid) return;
+      if (e.typing != null) G.term.typing = e.typing;
+      if (e.top != null) G.term.top = e.top;
+      G.ship.drawTerminal(G.term);
     },
     leave(e) { const p = G.players.get(e.id); if (p) HUD.chat('', p.name + ' left the crew.', 'sys'); G.removePlayer(e.id); },
     peers(e) { Voice.connect(e.list); },
@@ -1387,7 +1394,9 @@ const G = {
         break;
       }
       case 'termClose': if (G.term.pid === pid) G.emit({ e: 'termScr', pid: null }); break;
-      case 'termType': if (G.term.pid === pid) G.emit({ e: 'termScr', pid, cmd: G.term.cmd, lines: G.term.lines, typing: String(r.text || '').slice(0, 40) }); break;
+      case 'termType': if (G.term.pid === pid) G.emit({ e: 'termLive', pid, typing: String(r.text || '').slice(0, 40) }); break;
+      case 'termScroll': if (G.term.pid === pid) G.emit({ e: 'termLive', pid, top: clamp(r.top | 0, 0, Math.max(0, G.term.lines.length - 1)) }); break;
+      case 'termHome': if (G.term.pid === pid) G.emit({ e: 'termScr', pid, cmd: '', lines: [], typing: '' }); break;
       // (a line starting with / is a command, not something said out loud)
       case 'chat': if (String(r.text || '').startsWith('/')) Bots.command(pid, String(r.text).slice(0, 60)); else G.emit({ e: 'chat', pid, text: String(r.text || '').slice(0, 120), radio: !!r.radio && p.alive && G.hasItem(pid, 'walkie') }); break;
       case 'struggle': {
@@ -2400,11 +2409,8 @@ const G = {
       }
     }
     G.sendTo(pid, { t: 'term', lines: out });
-    // (and on the screen itself, the first few lines of it, for whoever's looking over their shoulder)
-    if (G.term.pid === pid) {
-      const txt = (l) => (typeof l === 'string' ? l : l.segs ? l.segs.filter((x) => !x.cmd).map((x) => x.t).join('') : l.cmd ? '' : l.t || '').replace(/\.{4,}/g, '...').replace(/\s+/g, ' ').trim();
-      G.emit({ e: 'termScr', pid, cmd: cmd.slice(0, 30), lines: out.map(txt).filter(Boolean).slice(0, 4).map((l) => l.slice(0, 40)), typing: '' });
-    }
+    // (and on the screen itself, all of it, for whoever's looking over their shoulder; it follows their scrolling)
+    if (G.term.pid === pid) G.emit({ e: 'termScr', pid, cmd: cmd.slice(0, 30), lines: out.slice(0, 120), typing: '' });
   },
   // whoever was at the rover's console lets go of it; whoever was carrying it drops it where they stand
   hostRoverRelease(p) {

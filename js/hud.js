@@ -57,7 +57,7 @@ const HUD = (() => {
     cmd = cmd.trim(); if (!cmd) return;
     termHistory.unshift(cmd); termHistIdx = -1;
     const c = cmd.toLowerCase();
-    if (c === 'clear' || c === 'cls' || c === 'home') { home(); return; }
+    if (c === 'clear' || c === 'cls' || c === 'home') { home(); G.request({ a: 'termHome' }); return; }
     if (c === 'exit' || c === 'quit' || c === 'close') { HUD.closeTerminal(true); return; }
     lastCmd = c;
     SFX.play('beep', null, { f: 1200 });
@@ -103,6 +103,17 @@ const HUD = (() => {
       ti.addEventListener('input', () => { if (typeT) return; typeT = setTimeout(() => { typeT = null; if (termOpen) G.request({ a: 'termType', text: ti.value }); }, 120); });
       $('term-out').addEventListener('click', (e) => { const c = e.target.closest('.cmd'); if (c) runTerm(c.dataset.cmd); if (!Touch.on) ti.focus(); });
       $('term-out').addEventListener('scroll', updateMore);
+      // (the terminal's own screen follows your scrolling: the first line you can see, counted past the echo)
+      let scrollT = null;
+      $('term-out').addEventListener('scroll', () => {
+        if (scrollT) return;
+        scrollT = setTimeout(() => {
+          scrollT = null; if (!termOpen) return;
+          const o = $('term-out'), kids = [...o.children], skip = kids[0] && kids[0].classList.contains('echo') ? 1 : 0;
+          let i = kids.findIndex((k) => k.offsetTop - o.offsetTop + k.offsetHeight > o.scrollTop + 2);
+          G.request({ a: 'termScroll', top: Math.max(0, (i < 0 ? kids.length - 1 : i) - skip) });
+        }, 150);
+      });
       $('term-exit').addEventListener('click', () => HUD.closeTerminal(true));
       $('terminal').addEventListener('mousedown', (e) => { if (e.target.id === 'terminal') HUD.closeTerminal(true); });
       const bar = $('term-bar');

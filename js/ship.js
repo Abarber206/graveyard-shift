@@ -3647,29 +3647,61 @@ const Ship = (() => {
     }
     // ---------- screens ----------
     // the terminal's own screen (drawn at twice its old size, so it can be read from behind whoever's at it): ready when
-    // nobody is; otherwise whose session it is, what they last ran, the first few lines that came back, and the line
-    // they're typing now
+    // nobody is; otherwise whose session it is, what they last ran and everything that came back (its colours and its
+    // buttons, wrapped to the screen, scrolled to where they're reading), and the line they're typing now
     drawTerminal(st) {
-      const [c, g] = this.termCanvas, W = 512, Hh = 320;
+      const [c, g] = this.termCanvas, W = 512, Hh = 320, X = 20;
       g.fillStyle = '#031006'; g.fillRect(0, 0, W, Hh);
-      g.fillStyle = '#5dff7a'; g.textBaseline = 'alphabetic';
+      g.fillStyle = '#5dff7a'; g.textBaseline = 'alphabetic'; g.textAlign = 'left';
       const fit = (t, n) => (t.length > n ? t.slice(0, n - 1) + '~' : t);
       if (!st) {
         g.font = '32px "Share Tech Mono", monospace';
         ['MERCY OS  v2.31', '----------------', 'TERMINAL READY', '', '> _'].forEach((l, i) => g.fillText(l, 24, 52 + i * 44));
       } else {
         const p = G.players.get(st.pid), who = p ? String(p.name || 'CREW').toUpperCase() : 'CREW';
-        g.font = '26px "Share Tech Mono", monospace'; g.fillText('MERCY OS v2.31', 22, 38);
-        g.fillStyle = '#9dffb0'; g.textAlign = 'right'; g.fillText(fit('USER ' + who, 16), W - 22, 38); g.textAlign = 'left';
-        g.fillStyle = '#2f9a48'; g.fillRect(22, 52, W - 44, 2);
-        let y = 92;
-        if (st.cmd) { g.fillStyle = '#c8ffd2'; g.font = '28px "Share Tech Mono", monospace'; g.fillText(fit('> ' + st.cmd.toUpperCase(), 30), 22, y); y += 38; }
-        g.fillStyle = '#5dff7a'; g.font = '22px "Share Tech Mono", monospace';
-        for (const l of (st.lines || []).slice(0, st.cmd ? 4 : 5)) { g.fillText(fit(l, 38), 22, y); y += 31; }
-        g.fillStyle = '#2f9a48'; g.fillRect(22, Hh - 58, W - 44, 2);
-        g.fillStyle = '#c8ffd2'; g.font = '28px "Share Tech Mono", monospace'; g.fillText(fit('> ' + (st.typing || '').toUpperCase() + '_', 30), 22, Hh - 20);
+        g.font = '22px "Share Tech Mono", monospace'; g.fillText('MERCY OS v2.31', X, 30);
+        g.fillStyle = '#9dffb0'; g.textAlign = 'right'; g.fillText(fit('USER ' + who, 18), W - X, 30); g.textAlign = 'left';
+        g.fillStyle = '#2f9a48'; g.fillRect(X, 40, W - 2 * X, 2);
+        let y = 66;
+        if (st.cmd) { g.fillStyle = '#c8ffd2'; g.font = '22px "Share Tech Mono", monospace'; g.fillText(fit('> ' + st.cmd.toUpperCase(), 40), X, y); y += 8; }
+        // (each line as its pieces, wrapped into rows a screen wide; where each line's first row is, to scroll to it)
+        g.font = '16px "Share Tech Mono", monospace';
+        const cw = g.measureText('M').width, N = Math.floor((W - 2 * X - 14) / cw), LH = 19;
+        const rows = [], first = [];
+        for (const l of st.lines || []) {
+          const segs = typeof l === 'string' ? [{ t: l }] : l.segs ? l.segs : [l];
+          first.push(rows.length); let row = [], n = 0;
+          for (const sg of segs) {
+            let t = String(sg.t || '');
+            while (t.length) {
+              if (n >= N) { rows.push(row); row = []; n = 0; }
+              let k = Math.min(t.length, N - n);
+              if (k < t.length) { const sp = t.lastIndexOf(' ', k); if (sp > 0 && sp >= k - 16) k = sp + 1; }
+              row.push({ t: t.slice(0, k), c: sg.c, b: !!sg.cmd }); n += k; t = t.slice(k);
+              if (t.length) { rows.push(row); row = []; n = 0; }
+            }
+          }
+          rows.push(row);
+        }
+        const y0 = y + 4, y1 = Hh - 64, fitRows = Math.floor((y1 - y0) / LH), r0 = Math.min(first[st.top | 0] ?? 0, Math.max(0, rows.length - fitRows));
+        const col = { hi: '#c8ffd2', dim: '#2f9a48', bad: '#ff7a52', btn: '#9dffb0' };
+        if (!rows.length && !st.cmd) { g.fillStyle = '#2f9a48'; g.fillText('USER SESSION ACTIVE', X, y0 + LH); }
+        for (let i = 0; i < fitRows && r0 + i < rows.length; i++) {
+          let x = X; const ry = y0 + (i + 1) * LH - 4;
+          for (const sg of rows[r0 + i]) {
+            const w = sg.t.length * cw; g.fillStyle = col[sg.c] || '#5dff7a';
+            if (sg.b && sg.c === 'btn') { g.strokeStyle = 'rgba(120,255,120,.45)'; g.lineWidth = 1; g.strokeRect(x - 1.5, ry - 14, w + 3, 18); }
+            g.fillText(sg.t, x, ry); x += w;
+          }
+        }
+        // (marks that there's more above or below where they're reading)
+        g.fillStyle = '#9dffb0';
+        if (r0 > 0) g.fillText('\u25B2', W - X - 8, y0 + 14);
+        if (r0 + fitRows < rows.length) g.fillText('\u25BC', W - X - 8, y1 - 4);
+        g.fillStyle = '#2f9a48'; g.fillRect(X, Hh - 56, W - 2 * X, 2);
+        g.fillStyle = '#c8ffd2'; g.font = '26px "Share Tech Mono", monospace'; g.fillText(fit('> ' + (st.typing || '').toUpperCase() + '_', 32), X, Hh - 20);
       }
-      for (let y = 0; y < Hh; y += 4) { g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(0, y, W, 2); }
+      for (let y = 0; y < Hh; y += 4) { g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(0, y, W, 2); }
       this.termTex.needsUpdate = true;
     }
     drawMonitor(run) {

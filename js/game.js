@@ -230,7 +230,7 @@ const SEC_PER_MIN = 2;
 const SPAWN_HOME = { crawler: ['machine', 'boiler', 'storage'], roach: ['storage', 'boiler', 'machine', 'lockers'], sister: ['morgue', 'lab', 'lockers', 'office'], mannequin: ['storage', 'morgue', 'lockers', 'office'], leech: ['boiler', 'machine', 'storage'] };
 const HUNTING = new Set(['charge', 'chase', 'hunt', 'drawn', 'drag']);
 const SELL_RATE = [1.0, 0.85, 0.7, 0.5];
-const PROTO = 22;
+const PROTO = 23;
 // the ship's flights between orbit and the ground (seconds, metres)
 const FLY = {
   landDur: 12, landH: 300, landRun: 190, // powered descent: from this high, this far back along the approach
@@ -265,6 +265,9 @@ const G = {
   dir: { t: 20, light: 0, beat: 0 }, now: 0,
   marks: [], flight: null, fp: null, shipM: new THREE.Matrix4(), shipQ: new THREE.Quaternion(), shipMoved: false,
   simCam: new THREE.Object3D(),
+  // the ship's terminal: who's at it (one at a time), what they last ran and what came back, and what they're typing
+  // (drawn on its screen for everyone to read over their shoulder)
+  term: { pid: null, cmd: '', lines: [], typing: '' },
 
   // ======================= setup =======================
   init() {
@@ -291,7 +294,7 @@ const G = {
     for (const it of [...G.items.values()]) G.removeItem(it.id);
     for (const p of G.players.values()) if (p.avatar) p.avatar.dispose();
     for (const c of G.corpses) c.dispose();
-    G.players.clear(); G.items.clear(); G.monsters.clear(); G.corpses = []; G.myBody = null; Bots.reset();
+    G.players.clear(); G.items.clear(); G.term = { pid: null, cmd: '', lines: [], typing: '' }; G.monsters.clear(); G.corpses = []; G.myBody = null; Bots.reset();
     G.noises = []; G.timers = []; G.grenades = []; G.round = null; G.leechOn = null; G.seq = null; G.flicker = 0;
     G.ship.setDoor(false); G.ship.door.t = 0;
     G.flight = null; G.updateFlight(0); G.ship.setLanded(false); SFX.setThrust(0, true, 0);
@@ -698,6 +701,7 @@ const G = {
       robot: G.robot ? { t: G.robot.t, items: G.robot.items } : null,
       pods: Pods.serialize(),
       rover: Rover.owned ? Rover.serialize() : null,
+      term: G.term.pid != null ? G.term : null,
     };
   },
   applyFullState(s) {
@@ -736,6 +740,7 @@ const G = {
     for (const p of s.pods || []) Pods.spawn(p);
     G.applyRunVisuals();
     if (s.rover) Rover.apply(s.rover);
+    if (s.term) G.EV.termScr(s.term);
     const me = G.me();
     if (me) {
       if (me.alive) G.spawnInShip(me, G.localId);
@@ -852,6 +857,13 @@ const G = {
   },
   EV: {
     join(e) { G.addPlayer(e.p); },
+    // someone sat down at the terminal, typed, ran something, or got up: its screen shows it to everyone
+    termScr(e) {
+      G.term = { pid: e.pid ?? null, cmd: e.cmd || '', lines: e.lines || [], typing: e.typing || '' };
+      G.ship.drawTerminal(G.term.pid == null ? null : G.term);
+      if (e.pid === G.localId && !HUD.termOpen && e.open) HUD.openTerminal();
+      else if (e.pid !== G.localId && HUD.termOpen) HUD.closeTerminal(true);
+    },
     leave(e) { const p = G.players.get(e.id); if (p) HUD.chat('', p.name + ' left the crew.', 'sys'); G.removePlayer(e.id); },
     peers(e) { Voice.connect(e.list); },
     run(e) { G.run = e.run; G.applyRunVisuals(); },
@@ -1366,7 +1378,16 @@ const G = {
         else if (G.mode === 'site') G.hostDepart('lever');
         break;
       }
-      case 'term': G.hostTerminal(pid, String(r.cmd || '').slice(0, 60)); break;
+      case 'term': if (G.term.pid == null || G.term.pid === pid) G.hostTerminal(pid, String(r.cmd || '').slice(0, 60)); break;
+      // (the terminal takes one at a time: whoever's at it has it until they get up)
+      case 'termOpen': {
+        if (!p.alive || p.zone !== 'out' || at.distanceTo(G.ship.termPos) > 3) return;
+        if (G.term.pid != null && G.term.pid !== pid) return;
+        G.emit({ e: 'termScr', pid, open: true, cmd: '', lines: [], typing: '' });
+        break;
+      }
+      case 'termClose': if (G.term.pid === pid) G.emit({ e: 'termScr', pid: null }); break;
+      case 'termType': if (G.term.pid === pid) G.emit({ e: 'termScr', pid, cmd: G.term.cmd, lines: G.term.lines, typing: String(r.text || '').slice(0, 40) }); break;
       // (a line starting with / is a command, not something said out loud)
       case 'chat': if (String(r.text || '').startsWith('/')) Bots.command(pid, String(r.text).slice(0, 60)); else G.emit({ e: 'chat', pid, text: String(r.text || '').slice(0, 120), radio: !!r.radio && p.alive && G.hasItem(pid, 'walkie') }); break;
       case 'struggle': {
@@ -2379,6 +2400,11 @@ const G = {
       }
     }
     G.sendTo(pid, { t: 'term', lines: out });
+    // (and on the screen itself, the first few lines of it, for whoever's looking over their shoulder)
+    if (G.term.pid === pid) {
+      const txt = (l) => (typeof l === 'string' ? l : l.segs ? l.segs.filter((x) => !x.cmd).map((x) => x.t).join('') : l.cmd ? '' : l.t || '').replace(/\.{4,}/g, '...').replace(/\s+/g, ' ').trim();
+      G.emit({ e: 'termScr', pid, cmd: cmd.slice(0, 30), lines: out.map(txt).filter(Boolean).slice(0, 4).map((l) => l.slice(0, 40)), typing: '' });
+    }
   },
   // whoever was at the rover's console lets go of it; whoever was carrying it drops it where they stand
   hostRoverRelease(p) {
@@ -2398,6 +2424,8 @@ const G = {
     G.emit({ e: 'peers', list: [...G.players.values()].map((q) => q.peerId).filter(Boolean) });
   },
   hostTick(dt) {
+    // whoever had the terminal and has walked off, died or gone lets go of it
+    if (G.term.pid != null) { const p = G.players.get(G.term.pid); if (!p || !p.alive || p.zone !== 'out' || p.pos.distanceTo(G.ship.termPos) > 3.5) G.emit({ e: 'termScr', pid: null }); }
     // the roof hatch swings itself shut once it mayn't be open (the shutters coming down for the burn out of the air)
     if (G.ship.roofLid.open && !G.roofOpen()) G.emit({ e: 'roofLid', open: false });
     // The marsh water only slows you while you wade; over your head it drowns you
@@ -3004,7 +3032,7 @@ const G = {
       if (G.ext && (G.mode === 'site' || G.mode === 'leaving')) for (const o of G.ext.interact) out.push({ kind: 'enter', ref: o, x: o.x, y: o.y, z: o.z, r: o.r, label: o.which === 'fire' ? 'Enter facility (fire exit)' : 'Enter facility' });
       for (const o of G.ship.interact) {
         let label = '';
-        if (o.kind === 'terminal') label = 'Use terminal';
+        if (o.kind === 'terminal') { const u = G.term.pid != null && G.term.pid !== G.localId && G.players.get(G.term.pid); label = u ? u.name + ' is on the terminal' : 'Use terminal'; }
         if (o.kind === 'monitor') label = o.act === 'radar' ? 'Radar sweep' : o.act === 'next' ? 'Next view' : 'Previous view';
         const armed = G.now - G.leverConfirm < 4000;
         if (o.kind === 'lever' && (G.flight || G.robot || G.seq || G.mode === 'leaving' || G.mode === 'landing')) continue;
@@ -3060,7 +3088,7 @@ const G = {
         G.teleport('in', ex.spawn.x, FAC_Y0, ex.spawn.z, ex.spawn.yaw);
         break;
       }
-      case 'terminal': HUD.openTerminal(); break;
+      case 'terminal': if (G.term.pid == null || G.term.pid === G.localId) G.request({ a: 'termOpen' }); break;
       case 'monitor': SFX.play('click', new THREE.Vector3(t.ref.x, t.ref.y, t.ref.z), { vol: 0.8 }); G.request({ a: 'monitor', act: t.ref.act }); break;
       case 'seat': Player.sit(t.ref); break;
       case 'idoor': G.request({ a: 'idoor' }); break;

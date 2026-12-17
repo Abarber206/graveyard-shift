@@ -14538,7 +14538,8 @@ const MonModels = (() => {
     hound: () => M('hound', () => new THREE.MeshStandardMaterial({ map: TEX.get('darkflesh'), color: 0x6a5450, roughness: 0.6 })),
     // the Furrow's: a pale, grubby hide that has never seen the sun, and the clods of earth it heaves up
     furrow: () => M('furrow', () => S({ map: TEX.get('darkflesh'), color: 0xa08a74, roughness: 0.45 }, 3, 1)),
-    soil: () => M('soil', () => new THREE.MeshStandardMaterial({ map: TEX.get('rock'), color: 0x6a5a48, roughness: 1, flatShading: true })),
+    soil: () => M('soil', () => new THREE.MeshStandardMaterial({ map: TEX.get('rock'), color: 0x9a8668, roughness: 1, flatShading: true })),
+    soilDark: () => M('soilDark', () => new THREE.MeshStandardMaterial({ map: TEX.get('rock'), color: 0x5a4a38, roughness: 1, flatShading: true })),
     leg: () => M('leg', () => new THREE.MeshStandardMaterial({ color: 0x1c1614, roughness: 0.6 })),
     sinew: () => M('sinew', () => S({ map: TEX.get('flesh'), color: 0x7a5a52, roughness: 0.45 }, 4, 1)),
     claw: () => M('claw', () => new THREE.MeshStandardMaterial({ color: 0x2a2420, roughness: 0.35, metalness: 0.1 })),
@@ -14780,7 +14781,10 @@ const MonModels = (() => {
       const root = new THREE.Group(), P = {};
       const m = mats.furrow(), soil = mats.soil(), tooth = mats.tooth(), gum = mats.gum();
       P.mound = grp(root, 0, 0, 0);
-      mk(sph(0.7, 14), soil, P.mound, 0, -0.05, 0).scale.set(1, 0.42, 1.5);
+      // (broken earth: a lumpy heap, a crest along its top where it splits, the turned dark soil showing in the crack)
+      mk(lumpy(0.7, 7, 0.25), soil, P.mound, 0, -0.08, 0).scale.set(1, 0.5, 1.5);
+      mk(lumpy(0.42, 19, 0.3), soil, P.mound, 0, 0.12, 0.1).scale.set(0.8, 0.55, 1.6);
+      mk(new THREE.BoxGeometry(0.12, 0.06, 1.3), mats.soilDark(), P.mound, 0, 0.3, 0.05);
       P.clods = [];
       for (let i = 0; i < 9; i++) { const a = (i / 9) * TAU + 0.3 * Math.sin(i * 7), r = 0.45 + 0.25 * ((i * 37) % 5) / 5; P.clods.push(mk(new THREE.DodecahedronGeometry(0.08 + 0.05 * (i % 3)), soil, P.mound, Math.cos(a) * r * 0.8, 0.05, Math.sin(a) * r * 1.3, i, i * 2, 0)); }
       P.maw = grp(root, 0, -1.8, 0);
@@ -14928,12 +14932,16 @@ const MonModels = (() => {
       mk(sph(0.28, 14), skin, P.hips).scale.set(1.1, 0.7, 0.85);
       const skirt = mk(new THREE.CylinderGeometry(0.3, 0.4, 1.15, 12, 1, true), apron, P.hips, 0, -0.52, 0); skirt.scale.set(1.1, 1, 0.85);
       mk(new THREE.TorusGeometry(0.3, 0.035, 5, 14), dark, P.hips, 0, 0.04, 0, Math.PI / 2).scale.set(1.1, 0.85, 1);
-      P.ll = limb(P.hips, -0.17, -0.05, 0, 0.11, 0.6, 0.09, 0.6, skin);
-      P.lr = limb(P.hips, 0.17, -0.05, 0, 0.11, 0.6, 0.09, 0.6, skin);
+      P.ll = limb(P.hips, -0.19, -0.05, 0, 0.15, 0.6, 0.12, 0.6, skin);
+      P.lr = limb(P.hips, 0.19, -0.05, 0, 0.15, 0.6, 0.12, 0.6, skin);
       for (const L of [P.ll, P.lr]) mk(new THREE.BoxGeometry(0.16, 0.1, 0.32), dark, L.end, 0, -0.03, 0.06);
       P.torso = grp(P.hips, 0, 0.08, 0);
-      mk(lumpy(0.3, 11, 0.12), skin, P.torso, 0, 0.42, 0).scale.set(1.25, 1.3, 0.85);
-      mk(sph(0.24, 12), skin, P.torso, 0, 0.12, 0.02).scale.set(1.15, 0.9, 0.9);
+      mk(lumpy(0.3, 11, 0.12), skin, P.torso, 0, 0.42, 0).scale.set(1.5, 1.3, 0.95);
+      mk(sph(0.24, 12), skin, P.torso, 0, 0.12, 0.02).scale.set(1.35, 0.95, 1.0);
+      // (a slab of a chest and a gut hanging over the apron's belt, shoulders like a yoke)
+      mk(sph(0.2, 12), skin, P.torso, 0, 0.5, 0.12).scale.set(1.6, 0.9, 0.7);
+      mk(sph(0.22, 12), skin, P.torso, 0, 0.02, 0.1).scale.set(1.25, 0.85, 1.0);
+      for (const sd of [-1, 1]) mk(sph(0.17, 10), skin, P.torso, sd * 0.36, 0.66, 0).scale.set(1.1, 0.8, 1);
       P.neck = grp(P.torso, 0, 0.8, 0);
       mk(cap(0.1, 0.1, 8), skin, P.neck, 0, 0.05, 0);
       P.head = grp(P.neck, 0, 0.12, 0);
@@ -14943,9 +14951,9 @@ const MonModels = (() => {
       for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; mk(sph(0.018, 6), dark, P.head, Math.cos(a) * 0.29, 0.04, Math.sin(a) * 0.33 - 0.04); }
       mk(new THREE.BoxGeometry(0.02, 0.32, 0.02), mats.void(), P.head, 0, 0.4, 0.27).rotation.x = -0.17;
       for (const [x, z, l] of [[-0.22, 0.12, 0.5], [0.2, 0.1, 0.35], [0.05, 0.24, 0.6], [-0.1, -0.25, 0.45]]) for (let k = 0; k < l / 0.06; k++) mk(new THREE.TorusGeometry(0.022, 0.006, 4, 8), dark, P.head, x, -0.06 - k * 0.055, z, 0, k % 2 ? Math.PI / 2 : 0, 0);
-      P.al = limb(P.torso, -0.42, 0.66, 0, 0.09, 0.55, 0.075, 0.55, skin);
-      P.ar = limb(P.torso, 0.42, 0.66, 0, 0.09, 0.55, 0.075, 0.55, skin);
-      for (const L of [P.al, P.ar]) { mk(sph(0.11, 10), skin, L.a); mk(sph(0.08, 8), skin, L.end, 0, -0.05, 0).scale.set(1, 1.3, 0.8); }
+      P.al = limb(P.torso, -0.46, 0.66, 0, 0.13, 0.55, 0.11, 0.55, skin);
+      P.ar = limb(P.torso, 0.46, 0.66, 0, 0.13, 0.55, 0.11, 0.55, skin);
+      for (const L of [P.al, P.ar]) { mk(sph(0.15, 10), skin, L.a); mk(sph(0.11, 8), skin, L.end, 0, -0.05, 0).scale.set(1, 1.3, 0.8); }
       // the blade: a great flat slab of rusted iron, hung from the right fist, its tip dragging
       P.blade = grp(P.ar.end, 0, -0.08, 0);
       mk(new THREE.CylinderGeometry(0.035, 0.035, 0.42, 6), dark, P.blade, 0, 0, 0, Math.PI / 2, 0, 0);
@@ -15049,7 +15057,37 @@ const MonModels = (() => {
   // (built in their own units; drawn so they stand as tall as MON_DEFS says: the Pale and the Executioner were 2.95 and
   // 3.26 m, through every doorway's lintel and, the Executioner, every corridor's 3 m ceiling)
   const FIT = { pale: 0.8, executioner: 0.8, sister: 0.9, mannequin: 0.87, clown: 0.92 };
-  return { tintSlime, retri, FIT, build(type) { const g = B[type](); g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } }); if (FIT[type]) g.scale.setScalar(FIT[type]); return g; } };
+  // Fewer draws: under each joint, the plain parts that move with it and share a material are welded into one mesh (a
+  // hound's ribs and spine plates, a crawler's teeth, a roach's leg segments), so what was a hundred draws (twice over,
+  // with its shadow) is a couple of dozen. Anything the animation reaches for by name (userData.parts) is left alone.
+  // Each kind's welded geometry is worked out once and shared by every one of it
+  const slimCache = new Map();
+  function slim(root, type) {
+    const keep = new Set(), seen = new Set();
+    const mark = (v, d) => { if (!v || typeof v !== 'object' || d > 4 || seen.has(v)) return; seen.add(v); if (v.isObject3D) { keep.add(v); return; } if (v.isMaterial || v.isTexture) return; for (const k in v) mark(v[k], d + 1); };
+    mark(root.userData.parts, 0);
+    let n = 0; const cached = slimCache.get(type), made = [];
+    root.traverse((o) => {
+      const groups = new Map();
+      for (const c of o.children) {
+        if (!c.isMesh || c.isSkinnedMesh || c.children.length || keep.has(c) || !c.visible || c.material.vertexColors || Array.isArray(c.material)) continue;
+        if (!groups.has(c.material)) groups.set(c.material, []);
+        groups.get(c.material).push(c);
+      }
+      for (const [mat, list] of groups) {
+        if (list.length < 2) continue;
+        const k = n++;
+        let geo = cached && cached[k];
+        if (!geo) { geo = mergeGeoList(list.map((c) => { c.updateMatrix(); return { geo: c.geometry, matrix: c.matrix }; })); if (!geo) continue; }
+        made[k] = geo;
+        const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = false; m.userData.shared = true;
+        for (const c of list) { o.remove(c); c.geometry.dispose(); }
+        o.add(m);
+      }
+    });
+    if (!cached) slimCache.set(type, made);
+  }
+  return { tintSlime, retri, FIT, build(type) { const g = B[type](); slim(g, type); g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } }); if (FIT[type]) g.scale.setScalar(FIT[type]); return g; } };
 })();
 
 const _dp = new THREE.Vector3(), _sp = new THREE.Vector3(), _sl = new THREE.Vector3(), _sl2 = new THREE.Vector3(), _bx = new THREE.Box3(), _hp = new THREE.Vector3(), _ft = new THREE.Vector3();
@@ -16621,7 +16659,11 @@ class Monster {
     if (MON_FRONT[this.type]) { this.headRoom(v, dt); this.mesh.position.x += v.hx; this.mesh.position.z += v.hz; }
     if (v.lastState !== this.state) { this.onStateChange(v.lastState, this.state, localPlayer); v.lastState = this.state; v.sT = 0; } else v.sT = (v.sT || 0) + dt;
     if (this.dead) { v.deathT = (v.deathT || 0) + dt; v.tw = this.twitchK(); }
-    this['anim_' + this.type](dt, v, localPlayer);
+    // (out of sight in another part of the world, or a long way off, it's posed four times a second instead of every
+    // frame: nobody can tell, and a building full of leeches and roaches costs a good deal less)
+    const far = localPlayer && !this.dead && (this.def.zone !== G.zoneOf(localPlayer) || Math.abs(this.rpos.x - R.camera.position.x) + Math.abs(this.rpos.z - R.camera.position.z) > 55);
+    v.skip = far ? (v.skip || 0) + dt : 0;
+    if (!far || v.skip >= 0.25) { this['anim_' + this.type](far ? v.skip : dt, v, localPlayer); v.skip = 0; }
     if (this.dead && this.type !== 'furrow') this.presentDeath(v, dt);
     // footsteps, as a foot comes down (walk() says when), so the sound lands with the foot
     if (v.stepNow) {
@@ -16716,7 +16758,7 @@ class Monster {
   // everything this one made for itself (its parts' shapes, the grey copies of its materials, the pool under it, the
   // Seep's trail), let go when the site is torn down
   dispose() {
-    this.mesh.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+    this.mesh.traverse((o) => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); });
     if (this.deadMats) for (const d of this.deadMats) d.m.dispose();
     if (this.pool) { if (this.pool.parent) this.pool.parent.remove(this.pool); this.pool.geometry.dispose(); this.pool.material.dispose(); }
     if (this.trail) for (const tp of this.trail) { if (tp.o.parent) tp.o.parent.remove(tp.o); tp.o.material.dispose(); }
@@ -16799,7 +16841,9 @@ class Monster {
   // phase goes on with the ground covered (and a little after it stops, until every foot's down). Returns the phase
   walk(v, dt, legs, R, lift, duty) {
     const s = v.speed, fx = Math.sin(this.rry), fz = Math.cos(this.rry), fac = this.g.fac, inside = this.def.zone === 'in';
-    const floor = (x, z) => (inside ? (fac && fac.floorY ? fac.floorY(x, z, this.rpos.y + 0.5) : this.rpos.y) : this.g.groundAt ? this.g.groundAt(x, z) : this.rpos.y);
+    // (a foot carried out over a wall, or past the edge of a landing, is set down level with it rather than reaching up
+    // the wall or down the well for a floor that isn't there)
+    const floor = (x, z) => { const y = inside ? (fac && fac.floorY ? fac.floorY(x, z, this.rpos.y + 0.5) : this.rpos.y) : this.g.groundAt ? this.g.groundAt(x, z) : this.rpos.y; return Math.abs(y - this.rpos.y) < 1.2 ? y : this.rpos.y; };
     const F = v.feet || (v.feet = legs.map(() => ({ down: true, x: NaN, y: 0, z: 0, lx: 0, ly: 0, lz: 0 })));
     const swinging = F.some((f) => !f.down);
     v.ph = (v.ph || 0) + dt * (s > 0.08 ? Math.PI * duty * s / R : swinging ? 6 : 0);
@@ -16823,7 +16867,7 @@ class Monster {
       const A = Math.acos(clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1)), K = Math.acos(clamp((l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2), -1, 1));
       L.a.rotation.x = Math.atan2(-dz, -dy) - kb * A; L.b.rotation.x = kb * (Math.PI - K);
       // (and the foot kept level with the floor, not tipped up or its toes dug into it with the shin)
-      L.end.rotation.x = -(L.a.rotation.x + L.b.rotation.x) * (f.down ? 1 : 0.6);
+      L.end.rotation.x = -(L.a.rotation.x + L.b.rotation.x) * (f.down ? 1 : 0.9);
     });
     return v.ph;
   }
@@ -16975,7 +17019,7 @@ class Monster {
       return;
     }
     // (jerking from one pose to the next: the legs' stride held, then snapped on)
-    const ph0 = v.ph || 0; this.walk(v, dt, [[P.ll, 0.46, 0.46, 1, 0, 0.045 * S, 1], [P.lr, 0.46, 0.46, 1, 0.5, 0.045 * S, 1]], R, 0.08, 0.6);
+    const ph0 = v.ph || 0; this.walk(v, dt, [[P.ll, 0.46, 0.46, 1, 0, 0.045 * S + 0.07, 1], [P.lr, 0.46, 0.46, 1, 0.5, 0.045 * S + 0.07, 1]], R, 0.08, 0.6);
     if (Math.floor(v.ph / 0.87) === Math.floor(ph0 / 0.87) && v.legHold) { P.ll.a.rotation.x = v.legHold[0]; P.ll.b.rotation.x = v.legHold[1]; P.lr.a.rotation.x = v.legHold[2]; P.lr.b.rotation.x = v.legHold[3]; }
     else v.legHold = [P.ll.a.rotation.x, P.ll.b.rotation.x, P.lr.a.rotation.x, P.lr.b.rotation.x];
   }
@@ -17111,7 +17155,7 @@ class Monster {
         if (att) pitch += 0.2 + 0.06 * Math.sin(t * 9 - i);
         if (falling) { yaw *= 0.3; pitch = 0.06 * Math.sin(t * 20 + i); }
         if (!moving && !att && i > 6) pitch -= 0.12 * (0.5 + 0.5 * Math.sin(t * 0.5 + this.id * 2)); // (the tail curling up)
-      } else { const f = this.deadK(); yaw = 0.08 * Math.sin(i) * f; pitch = -0.38 * f; }
+      } else { const f = this.deadK(); yaw = 0.08 * Math.sin(i) * f; pitch = -0.12 * f; }
       j.rotation.set(pitch, yaw, 0);
       P.segs[i].scale.y = 0.7 + 0.05 * Math.sin(t * 2.6 - i * 0.5) + (att ? 0.06 * Math.sin(t * 12 - i) : 0);
     }
@@ -17165,7 +17209,7 @@ class Monster {
     // folded down under a low ceiling or through a doorway (upright it stands near 3 m; a doorway is 2.4)
     const duck = this.stoop(v, dt, 3.15, 1.1); if (duck > 0.005) this.bow(duck / S, P.hips, P.torso, P.neck, 2.1, [], 0.72);
     if (this.dead) return;
-    this.walk(v, dt, [[P.ll, 0.72, 0.72, 1, 0, 0.14 * S, 1], [P.lr, 0.72, 0.72, 1, 0.5, 0.14 * S, 1]], R, s < 1.8 ? 0.32 : 0.2, 0.6);
+    this.walk(v, dt, [[P.ll, 0.72, 0.72, 1, 0, 0.14 * S + 0.1, 1], [P.lr, 0.72, 0.72, 1, 0.5, 0.14 * S + 0.1, 1]], R, s < 1.8 ? 0.32 : 0.2, 0.6);
     for (const L of [P.ll, P.lr]) L.flap.rotation.x = Math.max(0, -L.end.rotation.x) * 0.8;
   }
   anim_slime(dt, v, lp) {

@@ -1146,21 +1146,31 @@ const TEX = (() => {
       return (cache[k] = reliefOf(this.get(name), tiered.has(name) ? strength * reliefQ(name, this.get(name).userData.q) : strength));
     },
     // the resolution setting changed: redraw the surfaces drawn to it (a moment after the last change, so stepping
-    // through the settings doesn't redraw them at every one), and have everything showing them load them afresh
+    // through the settings doesn't redraw them at every one). A picture redrawn at another size can't go back into the
+    // graphics card's copy of the old one, which is fixed at the old size (a smaller one landed in its corner, and the
+    // flashlight threw a black square with a little beam in it, every wall a small copy of itself): each gets a fresh
+    // copy instead, by a new source, and everything showing it (the clones tiled differently too) is moved onto it
     retier(scene) {
       clearTimeout(retierT);
       retierT = setTimeout(() => {
-        const q = tierQ(), done = new Set();
+        const q = tierQ(), fresh = new Map();
+        const swap = (t, img) => fresh.set(t.source, new THREE.Source(img));
         for (const name of tiered) {
           const t = cache[name]; if (!t || t.userData.q === q) continue;
-          building = name; Q = q; let fresh; try { fresh = build[name](); } finally { building = null; }
-          t.image = fresh.image; t.userData.q = q; t.needsUpdate = true; done.add(t.source);
-          for (const k in cache) if (k.startsWith(name + '#N')) { const r = reliefOf(t, +k.slice(name.length + 2) * reliefQ(name, q)); cache[k].image = r.image; cache[k].needsUpdate = true; done.add(cache[k].source); }
+          building = name; Q = q; let f; try { f = build[name](); } finally { building = null; }
+          swap(t, f.image); t.userData.q = q;
+          for (const k in cache) if (k.startsWith(name + '#N')) swap(cache[k], reliefOf(f, +k.slice(name.length + 2) * reliefQ(name, q)).image);
         }
         // (and every picture drawn elsewhere to the tier: signs, labels, papers, item faces; dropped ones forgotten)
-        for (const ref of live) { const t = ref.deref(); if (!t) { live.delete(ref); continue; } if (t.userData.q === q) continue; t.image = t.userData.paint(q); t.userData.q = q; t.needsUpdate = true; done.add(t.source); }
-        // (copies tiled differently share the picture but load it on their own)
-        if (scene && done.size) scene.traverse((o) => { for (const m of [].concat(o.material || [])) for (const s of ['map', 'normalMap', 'bumpMap']) if (m[s] && done.has(m[s].source)) m[s].needsUpdate = true; });
+        const drawnNow = [];
+        for (const ref of live) { const t = ref.deref(); if (!t) { live.delete(ref); continue; } if (t.userData.q === q) continue; swap(t, t.userData.paint(q)); t.userData.q = q; drawnNow.push(t); }
+        if (!fresh.size) return;
+        const move = (t) => { const n = t && t.isTexture && fresh.get(t.source); if (!n) return; t.dispose(); t.source = n; t.needsUpdate = true; };
+        const onMat = (m) => { if (!m) return; for (const k in m) move(m[k]); if (m.uniforms) for (const k in m.uniforms) move(m.uniforms[k] && m.uniforms[k].value); };
+        for (const k in cache) move(cache[k]);
+        for (const t of drawnNow) move(t);
+        if (typeof MATS !== 'undefined') MATS.each(onMat);
+        if (scene) scene.traverse((o) => { for (const m of [].concat(o.material || [])) onMat(m); });
       }, 600);
     },
     sign,
@@ -1292,6 +1302,8 @@ const MATS = (() => {
   const AGE_TINT = [null, [0.72, 0.66, 0.56], [0.55, 0.52, 0.42], [0.45, 0.42, 0.34], [0.42, 0.39, 0.31], [0.39, 0.36, 0.29]];
   return {
     get(name) { if (!cache[name]) { if (!defs[name]) throw new Error('No material ' + name); cache[name] = defs[name](); } return cache[name]; },
+    // (every material made so far, for TEX.retier)
+    each(fn) { for (const c of [cache, repCache, agedCache]) for (const k in c) fn(c[k]); },
     wear,
     // every shared material (and its textures) made up front, while the game loads, not mid-landing
     warmAll() { for (const k in defs) this.get(k); },

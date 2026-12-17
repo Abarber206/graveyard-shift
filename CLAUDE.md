@@ -59,7 +59,9 @@ Keep that file current when gameplay changes.
   - Canvas textures live in `textures.js` (`TEX.get(name)`; `TEX.normal()` derives relief). Every texture follows the
     resolution setting's tier (`QS`: 1, 1, 2, 2, 3 pixels per drawing unit; `TEX.tier()`): builders draw with `CQ`, and
     anything drawn elsewhere (signs, labels, papers, item faces, grass sheets) goes through `TEX.drawn(w, h, draw)`,
-    so `TEX.retier` redraws it when the setting changes. Only live screens (terminal, monitor, crew cams, readouts) and
+    so `TEX.retier` redraws it when the setting changes. A redrawn picture is a new size, and the card's copy of a
+    texture can't change size, so retier gives each a fresh `THREE.Source` (and moves every material holding it, clones
+    included, onto it via `MATS.each` and the scene); never just swap `t.image` on a texture that's already been drawn. Only live screens (terminal, monitor, crew cams, readouts) and
     the per-pixel planet, cloud and ring maps keep their own sizes.
   - Shared materials are `MATS.get(name)` / `MATS.rep` / `MATS.aged`.
   - Flat-coloured materials wear a wear layer instead of a stretched texture: `MATS.wear(mat, { kind, k, bare, s, edge })`

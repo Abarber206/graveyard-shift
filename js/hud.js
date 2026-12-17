@@ -98,6 +98,9 @@ const HUD = (() => {
         else if (e.key === 'PageDown' || e.key === 'PageUp') { $('term-out').scrollTop += (e.key === 'PageDown' ? 1 : -1) * 200; updateMore(); e.preventDefault(); }
         else SFX.play('key');
       });
+      // (what you type shows on the terminal's own screen too, for whoever's looking over your shoulder)
+      let typeT = null;
+      ti.addEventListener('input', () => { if (typeT) return; typeT = setTimeout(() => { typeT = null; if (termOpen) G.request({ a: 'termType', text: ti.value }); }, 120); });
       $('term-out').addEventListener('click', (e) => { const c = e.target.closest('.cmd'); if (c) runTerm(c.dataset.cmd); if (!Touch.on) ti.focus(); });
       $('term-out').addEventListener('scroll', updateMore);
       $('term-exit').addEventListener('click', () => HUD.closeTerminal(true));
@@ -164,14 +167,13 @@ const HUD = (() => {
       // (on a touch screen the keyboard only comes up when you tap the command line; the buttons cover most things)
       if (!Touch.on) setTimeout(() => $('term-input').focus(), 0);
       SFX.play('beep', null, { f: 660 }); SFX.play('static', null, { dur: 0.25, vol: 0.5 });
-      G.ship.drawTerminal(['MERCY OS  v2.31', '----------------', 'USER SESSION', 'ACTIVE', '> _']);
       clearTimeout(tearTimer); tearTimer = setTimeout(tear, 1500);
     },
     closeTerminal(relock) {
       if (!termOpen) return;
       termOpen = false; $('terminal').classList.add('hidden'); $('term-input').blur();
       clearTimeout(tearTimer);
-      G.ship.drawTerminal();
+      G.request({ a: 'termClose' });
       if (relock) Input.lock();
     },
     termPrint(lines) { if (termOpen) show(lines, lastCmd); },

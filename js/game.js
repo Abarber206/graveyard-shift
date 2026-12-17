@@ -253,7 +253,7 @@ const _shQ = new THREE.Quaternion(), _rq2b = new THREE.Quaternion(), _lampP = ne
 const _orange = new THREE.Color(), _ahead = new THREE.Vector3(), _air = new THREE.Color(), _smokeCol = new THREE.Color(), _peekV = new THREE.Vector3(), _noGlow = new THREE.Color(0, 0, 0), _eyeAt = new THREE.Vector3();
 // a hyperjump to another world: the drive winds up, punches through, drops out, brakes into orbit
 const JUMP = { punch: 2.2, drop: 6.4, end: 17.4 };
-const DEATH_TEXT = { water: 'Drowned', clown: 'Taken', crawler: 'Mauled', pale: 'Neck snapped', mannequin: 'Caught', leech: 'Suffocated', roach: 'Eaten alive', hound: 'Eaten', slime: 'Swallowed', left: 'Left behind', friend: 'Friendly fire', blast: 'Blown apart', meteor: 'Struck by a meteor', lightning: 'Struck by lightning', impact: 'Still on the surface at impact', sister: 'Cut open', bound: 'Dissolved', executioner: 'Executed', unknown: 'Unknown' };
+const DEATH_TEXT = { water: 'Drowned', clown: 'Taken', crawler: 'Mauled', pale: 'Neck snapped', mannequin: 'Caught', leech: 'Suffocated', roach: 'Eaten alive', hound: 'Eaten', furrow: 'Pulled under', slime: 'Swallowed', left: 'Left behind', friend: 'Friendly fire', blast: 'Blown apart', meteor: 'Struck by a meteor', lightning: 'Struck by lightning', impact: 'Still on the surface at impact', sister: 'Cut open', bound: 'Dissolved', executioner: 'Executed', unknown: 'Unknown' };
 
 const G = {
   mode: 'menu', isHost: true, online: false, localId: 0, saveKey: null,
@@ -2144,6 +2144,15 @@ const G = {
     r.nestFlood = { t: 0.6, pid: p.id };
     G.emitSound('slime_slosh', new THREE.Vector3(n.x, n.Y + n.h - 0.5, n.z), { vol: 1.5, ref: 6 });
   },
+  hostSpawnFurrow() {
+    const outside = G.alivePlayers().filter((p) => p.zone === 'out');
+    for (let t = 0; t < 30; t++) {
+      const a = Math.random() * TAU, d = 50 + Math.random() * 90, x = Math.cos(a) * d, z = Math.sin(a) * d;
+      if (outside.some((p) => Math.hypot(p.pos.x - x, p.pos.z - z) < 45) || (G.ext && G.ext.paved(x, z))) continue;
+      G.emit({ e: 'monSpawn', id: G.nextMonId++, type: 'furrow', x, y: G.groundAt(x, z), z });
+      return;
+    }
+  },
   hostSpawnHound() {
     const outside = G.alivePlayers().filter((p) => p.zone === 'out');
     for (let t = 0; t < 20; t++) {
@@ -2559,6 +2568,16 @@ const G = {
         r.houndT -= dt;
         const hounds = [...G.monsters.values()].filter((m) => m.type === 'hound' && !m.dead).length;
         if (r.houndT <= 0) { r.houndT = r.time < 20 * 60 ? 15 + Math.random() * 15 : 40 + Math.random() * 45; if (hounds < site.hounds + (r.time > 22 * 60 && !site.bonus ? 1 : 0)) G.hostSpawnHound(); }
+      }
+      // the Furrow: by day, something under the ground outside (one, two on the worse sites), from nine till the
+      // hounds come out; another a while after one's gone
+      if (!site.giant && r.time >= 9 * 60 && r.time < 18.5 * 60) {
+        r.furrowT = (r.furrowT ?? 20) - dt;
+        if (r.furrowT <= 0) {
+          r.furrowT = 60 + Math.random() * 90;
+          const n = [...G.monsters.values()].filter((m) => m.type === 'furrow' && !m.dead).length;
+          if (n < (site.power >= 7 ? 2 : 1)) G.hostSpawnFurrow();
+        }
       }
       // blackouts
       if (!r.coreTaken) {

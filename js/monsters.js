@@ -9,6 +9,8 @@ const MON_DEFS = {
   // (they come a few at a time: swarm, so a handful of them counts as one thing against the site's cap; see hostSpawnInterior)
   roach: { name: 'Roaches', hp: 1, zone: 'in', power: 0.5, radius: 0.18, height: 0.15, doors: false, swarm: true },
   hound: { name: 'Hollow Hound', hp: 5, zone: 'out', power: 2, radius: 0.7, height: 1.2 },
+  // (by day, under the ground: only the ridge of earth it pushes up shows, until it comes up under someone)
+  furrow: { name: 'The Furrow', hp: 4, zone: 'out', power: 2, radius: 0.8, height: 1.4 },
   // (its body fills a corridor; what it steers by is a small core, so it can squeeze through any doorway)
   slime: { name: 'The Seep', hp: 9999, zone: 'in', power: 3, radius: 0.55, height: 2.8 },
   sister: { name: 'The Sisters', hp: 3, zone: 'in', power: 2, radius: 0.32, height: 1.75, radio: true },
@@ -28,6 +30,7 @@ const BESTIARY = {
   leech: 'Clings to ceilings above corridors and doorways, where people pass, and drops onto the head of whoever passes beneath. It moves to where it hears footsteps. Suffocates its host. Look up. Mash [E] to tear it off, or have a crewmate hit it with a shovel. It cannot open a door: it goes round, or waits by one for somebody to open it.',
   roach: 'Roaches the size of a boot, two or three together. They scuttle about in fits and starts, a dash and a dead stop, feelers going. They hear footsteps and feel anyone moving near them, and come at you in a rush along the floor, quicker than you walk but not as quick as you run; one bites at your ankles and is off again, round and back for another. They cannot stand light: put a beam on them and they scatter for the dark. They cannot work a door. One blow kills one.',
   hound: 'Roams the surface from 7 PM. Completely blind, though where its eyes were shines back in a flashlight beam; hunts by sound, and close to, by smell: do not stand still next to one, move away quietly. Walk, crouch, keep quiet. One that howls is calling the others. They will follow you into the ship if the hatch is open.',
+  furrow: 'Out by day, under the ground. All you see is a ridge of earth pushing along, and the dust off it. It feels footsteps through the soil: running carries a long way, walking a little, creeping hardly at all. When it is right under you the ground swells and shakes, and a moment later its jaws come up out of it. Get off the spot. It cannot cross paving, or come near the ship. Up, it can be hit, and a blow drives it back under. It goes deep when the hounds come out.',
   sister: 'They come in twos and threes, in what is left of their uniforms. Blind: they go for light. Turn a flashlight on one, or carry a lit lamp past it, and the whole ward comes for you, jerking and stopping and jerking on. Kill the light and keep still and they lose you; they will stand where they stopped, twitching, a long time. Three hits.',
   bound: 'Looks like a body. Lies on the floor like one, in a corridor, in a doorway, round a corner, where people pass; it hears you coming and lies down in your way. It gets up when you are close enough to touch it. No arms, no face, and a hole at the top it retches through: keep out of the mist, it eats through a suit. Slow, but it does not give up easily. Four hits. Walk wide round anything lying down.',
   executioner: 'Nobody has a body cam recording of it from the front. Pulling a core sets off the alarm, and sometimes the alarm brings it up from below: a great figure in an iron hood, dragging a blade longer than you are. You will hear it before you see it. It does not run, it does not stop, and nothing we have so much as marks it. When it lifts the blade, get out of reach. Then get out of the building.',
@@ -79,6 +82,9 @@ const MonModels = (() => {
     roachWing: () => M('roachWing', () => S({ map: TEX.get('darkflesh'), color: 0x9a5a2a, roughness: 0.16, metalness: 0.25 }, 5, 0.4)),
     roachLeg: () => M('roachLeg', () => new THREE.MeshStandardMaterial({ color: 0x24140a, roughness: 0.35, metalness: 0.15 })),
     hound: () => M('hound', () => new THREE.MeshStandardMaterial({ map: TEX.get('darkflesh'), color: 0x6a5450, roughness: 0.6 })),
+    // the Furrow's: a pale, grubby hide that has never seen the sun, and the clods of earth it heaves up
+    furrow: () => M('furrow', () => S({ map: TEX.get('darkflesh'), color: 0xa08a74, roughness: 0.45 }, 3, 1)),
+    soil: () => M('soil', () => new THREE.MeshStandardMaterial({ map: TEX.get('rock'), color: 0x6a5a48, roughness: 1, flatShading: true })),
     leg: () => M('leg', () => new THREE.MeshStandardMaterial({ color: 0x1c1614, roughness: 0.6 })),
     sinew: () => M('sinew', () => S({ map: TEX.get('flesh'), color: 0x7a5a52, roughness: 0.45 }, 4, 1)),
     claw: () => M('claw', () => new THREE.MeshStandardMaterial({ color: 0x2a2420, roughness: 0.35, metalness: 0.1 })),
@@ -313,6 +319,31 @@ const MonModels = (() => {
     // A starved, eyeless thing the size of a pony: a deep ribcage with the ribs standing out under the skin, a pinched
     // waist, heavy haunches, bony plates down the spine; a long blind skull with a heavy brow and flared nostrils over
     // tapered jaws crowded with teeth; long legs on clawed paws; a whip of a tail.
+    // The Furrow: under the ground, a ridge of heaved earth and clods; below it a thick grub-pale neck as wide as a
+    // barrel, and on top of that five long hooked jaws folded shut to a point, which open like a flower when it comes
+    // up, round a ring of teeth and a wet dark throat
+    furrow() {
+      const root = new THREE.Group(), P = {};
+      const m = mats.furrow(), soil = mats.soil(), tooth = mats.tooth(), gum = mats.gum();
+      P.mound = grp(root, 0, 0, 0);
+      mk(sph(0.7, 14), soil, P.mound, 0, -0.05, 0).scale.set(1, 0.42, 1.5);
+      P.clods = [];
+      for (let i = 0; i < 9; i++) { const a = (i / 9) * TAU + 0.3 * Math.sin(i * 7), r = 0.45 + 0.25 * ((i * 37) % 5) / 5; P.clods.push(mk(new THREE.DodecahedronGeometry(0.08 + 0.05 * (i % 3)), soil, P.mound, Math.cos(a) * r * 0.8, 0.05, Math.sin(a) * r * 1.3, i, i * 2, 0)); }
+      P.maw = grp(root, 0, -1.8, 0);
+      mk(new THREE.CylinderGeometry(0.4, 0.5, 1.8, 12), m, P.maw, 0, -0.9, 0);
+      for (let i = 0; i < 4; i++) mk(new THREE.TorusGeometry(0.44 + i * 0.015, 0.035, 5, 14), m, P.maw, 0, -0.25 - i * 0.4, 0, Math.PI / 2);
+      mk(new THREE.CircleGeometry(0.34, 14), gum, P.maw, 0, 0.02, 0, -Math.PI / 2);
+      for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU, tg = grp(P.maw, Math.cos(a) * 0.3, 0.02, Math.sin(a) * 0.3); tg.rotation.y = -a; mk(new THREE.ConeGeometry(0.03, 0.14, 4), tooth, tg, 0, 0.06, 0, 0, 0, 0.5); }
+      P.petals = [];
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * TAU, pv = grp(P.maw, Math.cos(a) * 0.36, 0, Math.sin(a) * 0.36); pv.rotation.y = -a + Math.PI / 2;
+        const leaf = grp(pv);
+        mk(new THREE.ConeGeometry(0.17, 1.0, 5), m, leaf, 0, 0.5, 0).scale.set(1, 1, 0.45);
+        for (let k = 0; k < 3; k++) mk(new THREE.ConeGeometry(0.025, 0.12, 4), tooth, leaf, 0, 0.2 + k * 0.22, -0.07, -Math.PI / 2);
+        P.petals.push(leaf);
+      }
+      root.userData.parts = P; return root;
+    },
     hound() {
       const root = new THREE.Group(), P = {};
       const m = mats.hound(), sin = mats.sinew(), bone = mats.claw(), gum = mats.gum(), tooth = mats.tooth();
@@ -582,6 +613,7 @@ const MON_CFG = {
   leech: { tau: 8, ear: 2.4, K: { voice: 0.6 } },
   roach: { tau: 5, ear: 0.8, K: { step: 1.4 } },
   hound: { tau: 8, ear: 1 },
+  furrow: { tau: 6, ear: 0.8, K: { step: 1.6, voice: 0.2, other: 0.6 } },
   slime: { tau: 15, ear: 1, K: { step: 1.5, voice: 0.3, door: 0.6 } },
   sister: { tau: 10, ear: 1 },
   bound: { tau: 12, ear: 0.6, eye: { range: 18, cone: -0.3, dark: 6, touch: 1.5 }, find: { range: 14, cone: 0.1, dark: 6, touch: 1.5 } },
@@ -592,7 +624,7 @@ class Monster {
   constructor(game, id, type, x, y, z) {
     this.g = game; this.id = id; this.type = type; this.def = MON_DEFS[type]; this.cfg = MON_CFG[type]; this.mem = new Map();
     this.pos = new THREE.Vector3(x, y, z); this.ry = Math.random() * TAU;
-    this.state = type === 'leech' ? 'crawl' : type === 'hound' ? 'wander' : type === 'pale' ? 'lurk' : type === 'sister' ? 'stand' : type === 'bound' ? 'lie' : type === 'executioner' ? 'walk' : 'roam';
+    this.state = type === 'leech' ? 'crawl' : type === 'hound' ? 'wander' : type === 'furrow' ? 'burrow' : type === 'pale' ? 'lurk' : type === 'sister' ? 'stand' : type === 'bound' ? 'lie' : type === 'executioner' ? 'walk' : 'roam';
     this.st = 0; this.hp = this.def.hp; this.extra = -1;
     this.target = null; this.goal = null; this.path = null; this.pathT = 0; this.pathGoal = null;
     this.stun = 0; this.atk = 0; this.anger = 0; this.stare = 0; this.seenCd = 0; this.speedNow = 0; this.grip = 100; this.dmgAcc = 0;
@@ -1789,6 +1821,63 @@ class Monster {
       else if ((this.stuckT += dt) > 2) { this.goal = this.randomGoal(8, 20); this.stuckT = 0; if (this.state === 'chase') this.setState('investigate'); }
     } else this.stuckT = 0;
   }
+  // The Furrow, under the ground by day. It feels footsteps through the soil and pushes along after them (a ridge of
+  // earth, dust coming off it), and when someone's on top of it the ground swells and shakes for most of a second
+  // before its jaws come up through it, at where they were standing. It can't get through paving or under the ship's
+  // pad; a blow while it's up drives it back down. When the hounds come out, it goes deep
+  ai_furrow(dt) {
+    const ext = this.g.ext;
+    const soft = (x, z) => !(ext && ext.paved(x, z)) && !(Math.abs(x) < 16 && Math.abs(z) < 10) && Math.hypot(x, z) < 150;
+    const onTop = (r) => { let best = null, bd = r; for (const p of this.playersIn()) { const d = Math.hypot(p.pos.x - this.pos.x, p.pos.z - this.pos.z); if (d < bd && Math.abs(p.pos.y - this.pos.y) < 2 && !this.g.inShip(p) && soft(p.pos.x, p.pos.z)) { bd = d; best = p; } } return best; };
+    // (straight along under the ground, to the edge of anything hard)
+    const go = (tx, tz, sp) => {
+      const dx = tx - this.pos.x, dz = tz - this.pos.z, d = Math.hypot(dx, dz);
+      if (d < 0.3) { this.speedNow = 0; return d; }
+      this.turnTo(Math.atan2(dx, dz), 3, dt);
+      const f = this.forward(), s = Math.min(d, sp * dt), nx = this.pos.x + f.x * s, nz = this.pos.z + f.z * s;
+      if (!soft(nx, nz)) { this.speedNow = 0; this.blocked = (this.blocked || 0) + dt; return d; }
+      this.blocked = 0; this.pos.x = nx; this.pos.z = nz; this.pos.y = this.g.groundAt(nx, nz); this.speedNow = s / Math.max(dt, 1e-4);
+      return d - s;
+    };
+    const heard = () => { if (this.cool > 0) return null; const h = Brain.hear(this, this.cfg.ear, this.cfg.K); return h && h.pid != null && soft(h.x, h.z) ? h : null; };
+    this.cool -= dt;
+    if (this.state === 'leave') { this.speedNow = 0; if (this.st > 2 && !this.gone) { this.gone = true; this.g.emit({ e: 'monDel', id: this.id }); } return; }
+    if (this.g.round && this.g.round.time >= 19 * 60 && (this.state === 'burrow' || this.state === 'listen')) { this.setState('leave'); return; }
+    switch (this.state) {
+      case 'burrow': case 'track': case 'listen': {
+        const h = heard();
+        if (h && (this.state !== 'track' || h.pid === this.target || h.loud > (this.heardL || 0))) { this.goal = { x: h.x, z: h.z }; this.target = h.pid; this.heardL = h.loud; if (this.state !== 'track') this.setState('track'); }
+        // (someone right over it: it feels them on top, moving or not)
+        const p = onTop(this.state === 'track' ? 2.2 : 1.4);
+        if (p && this.cool <= 0) { this.target = p.id; this.goal = { x: p.pos.x, z: p.pos.z }; this.setState('rise'); break; }
+        if (this.state === 'burrow') {
+          if (!this.goal || this.st > 20 || this.blocked > 1.5) { for (let i = 0; i < 6; i++) { const g = this.randomGoal(10, 35); if (soft(g.x, g.z)) { this.goal = g; break; } } this.st = 0; this.blocked = 0; }
+          if (this.goal && go(this.goal.x, this.goal.z, 2.2) < 1) this.goal = null;
+        } else if (this.state === 'track') {
+          const rem = go(this.goal.x, this.goal.z, 5.2);
+          if (rem < 1) this.setState('listen');
+          if (this.st > 10 || this.blocked > 1) { this.setState('burrow'); this.goal = null; this.heardL = 0; }
+        } else { this.speedNow = 0; if (this.st > 3) { this.setState('burrow'); this.heardL = 0; } }
+        break;
+      }
+      case 'rise': {
+        // (it closes the last of the way under them, then the ground heaves, then it comes up)
+        const p = this.g.players.get(this.target);
+        if (this.st < 0.5 && p) go(p.pos.x, p.pos.z, 2.5); else this.speedNow = 0;
+        if (this.st > 0.9) {
+          this.setState('up'); this.atk = 0;
+          for (const q of this.playersIn()) {
+            const d = Math.hypot(q.pos.x - this.pos.x, q.pos.z - this.pos.z);
+            if (d < 1.7 && Math.abs(q.pos.y - this.pos.y) < 2 && !this.g.inShip(q)) { const n = Math.max(d, 0.3); this.g.hurtPlayer(q.id, 55, 'furrow', (q.pos.x - this.pos.x) / n * 5, (q.pos.z - this.pos.z) / n * 5); }
+          }
+        }
+        break;
+      }
+      case 'up': { this.speedNow = 0; if (this.st > 2.4) this.setState('sink'); break; }
+      case 'sink': { this.speedNow = 0; if (this.st > 0.8) { this.cool = 6; this.goal = null; this.heardL = 0; this.setState('burrow'); } break; }
+      default: this.setState('burrow');
+    }
+  }
   // at a noise near enough: the lunge, and the howl that brings the rest of the pack within a long way to look
   lungeAt(x, z) {
     this.lunge = { x, z }; this.setState('lunge'); this.g.emitSound('hound_roar', this.pos, { vol: 1.4 });
@@ -2026,6 +2115,13 @@ class Monster {
     if (this.type === 'slime') { this.g.emitSound('squelch', this.center(), {}); this.stun = Math.max(this.stun, 0.8); return; }
     // (the Clown only staggers, honks, and laughs)
     if (this.type === 'clown') { this.g.emitSound('clown_honk', this.center(), { vol: 1.1, ref: 4 }); this.stun = Math.max(this.stun, 0.4); return; }
+    // (under the ground there's nothing to hit; up, a blow sends it back down, and enough of them kill it)
+    if (this.type === 'furrow') {
+      if (this.state !== 'up' && this.state !== 'rise') { this.g.emitSound('soft', this.pos, { vol: 0.8 }); return; }
+      this.hp -= dmg; this.g.emitSound('hit_flesh', this.center(), {});
+      if (this.hp <= 0) { this.setState('dead'); this.extra = -1; this.speedNow = 0; G.timers.push({ t: 6, fn: () => { if (this.g.monsters.get(this.id) === this) this.g.emit({ e: 'monDel', id: this.id }); } }); return; }
+      this.cool = 10; this.setState('sink'); return;
+    }
     if (this.type === 'mannequin' || this.type === 'executioner') { this.g.emitSound('hit_metal', this.type === 'executioner' ? this.center() : this.pos, {}); return; }
     this.hp -= dmg;
     this.g.emitSound('hit_flesh', this.center(), {});
@@ -2072,7 +2168,7 @@ class Monster {
     if (v.lastState !== this.state) { this.onStateChange(v.lastState, this.state, localPlayer); v.lastState = this.state; v.sT = 0; } else v.sT = (v.sT || 0) + dt;
     if (this.dead) { v.deathT = (v.deathT || 0) + dt; v.tw = this.twitchK(); }
     this['anim_' + this.type](dt, v, localPlayer);
-    if (this.dead) this.presentDeath(v, dt);
+    if (this.dead && this.type !== 'furrow') this.presentDeath(v, dt);
     // footsteps, as a foot comes down (walk() says when), so the sound lands with the foot
     if (v.stepNow) {
       v.stepNow = false;
@@ -2123,6 +2219,12 @@ class Monster {
     if (this.type === 'leech' && to === 'attached') SFX.play('squelch', this.rpos, { vol: 1 });
     if (this.type === 'roach' && to === 'rush' && Math.random() < 0.6) SFX.play('roach_hiss', this.center(), { vol: 0.8 });
     if (this.type === 'slime' && to === 'hunt') SFX.play('slime_gurgle', this.center(), { vol: 1.3, ref: 5 });
+    if (this.type === 'furrow') {
+      const ln = lp ? Math.hypot(lp.pos.x - this.rpos.x, lp.pos.z - this.rpos.z) : 99;
+      if (to === 'rise') { SFX.play('furrow_rise', this.rpos, { vol: 1.2, ref: 5 }); if (ln < 6) Player.addShake(0.25); }
+      if (to === 'up') { SFX.play('furrow_bite', this.center(), { vol: 1.4, ref: 6 }); for (let i = 0; i < 6; i++) FX.foot(_sl.set(this.rpos.x + (Math.random() - 0.5) * 1.6, this.rpos.y, this.rpos.z + (Math.random() - 0.5) * 1.6), 'out', 2.2); if (ln < 8) Player.addShake(0.5); }
+      if (to === 'sink' || to === 'leave') SFX.play('furrow_churn', this.rpos, { vol: 1, ref: 4 });
+    }
     if (this.type === 'leech' && from === 'attached') SFX.play('chitter', this.rpos, { vol: 1 });
     if (this.type === 'sister' && to === 'drawn') SFX.play('sister_twitch', this.headPos(), { vol: 1.3, ref: 3 });
     if (this.type === 'bound' && to === 'spit') SFX.play('bound_retch', this.headPos(), { vol: 1.3, ref: 4 });
@@ -2702,6 +2804,26 @@ class Monster {
       else if (moving) SFX.play('slime_slosh', this.center(), { vol: 1, ref: 4 });
       else if (ln < 18 && Math.random() < 0.35) SFX.play('slime_gurgle', this.center(), { vol: 0.8, ref: 4 });
     }
+  }
+  anim_furrow(dt, v) {
+    const P = this.P, t = v.t, k = clamp(v.speed / 5, 0, 1), st = this.state, sT = v.sT || 0;
+    const under = st === 'burrow' || st === 'track' || st === 'listen' || st === 'leave';
+    // the ridge it pushes up: higher and longer the faster it goes, swelling and shaking when it's right under someone
+    const shake = st === 'rise' ? 0.04 + 0.05 * sT : 0;
+    const sy = this.dead ? 0.15 : st === 'leave' ? Math.max(0.02, 0.3 - sT * 0.15) : under ? 0.3 + 0.45 * k : st === 'rise' ? 0.6 + 0.6 * Math.min(1, sT) : 0.25;
+    P.mound.scale.set(damp(P.mound.scale.x, 1 + 0.25 * k + (st === 'rise' ? 0.3 : 0), 6, dt), damp(P.mound.scale.y, sy, 8, dt), damp(P.mound.scale.z, 1 + 0.6 * k, 6, dt));
+    P.mound.position.set(Math.sin(t * 43) * shake, 0, Math.cos(t * 37) * shake);
+    for (let i = 0; i < P.clods.length; i++) P.clods[i].position.y = 0.05 + (st === 'rise' ? Math.abs(Math.sin(t * 17 + i * 1.7)) * 0.12 * Math.min(1, sT * 2) : under ? Math.abs(Math.sin(t * 5 + i)) * 0.06 * k : 0);
+    // the jaws: down under it, then up out of the ground, opening wide and snapping shut on where you were
+    const y = this.dead ? -0.5 : st === 'up' ? 0.45 : st === 'rise' ? -1.1 + 0.4 * Math.min(1, sT / 0.9) : -1.8;
+    P.maw.position.y = damp(P.maw.position.y, y + (st === 'rise' ? Math.sin(t * 40) * 0.03 : 0), st === 'up' ? 22 : 7, dt);
+    const open = this.dead ? 1.5 : st === 'up' ? (sT < 0.18 ? 1.25 : sT < 0.3 ? 0.1 : 0.45 + 0.12 * Math.sin(t * 3)) : st === 'sink' ? 0.1 : 0;
+    for (const L of P.petals) L.rotation.x = damp(L.rotation.x, open, st === 'up' && sT < 0.4 ? 30 : 8, dt);
+    P.maw.rotation.y += dt * (st === 'up' ? 0.4 : 0);
+    // the dust and clods off it as it goes, and the grinding of the earth
+    const me = G.me(), ln = me ? Math.hypot(me.pos.x - this.rpos.x, me.pos.z - this.rpos.z) : 99;
+    if (under && k > 0.15 && ln < 40 && (v.dirtT = (v.dirtT || 0) - dt) <= 0) { v.dirtT = 0.14 - 0.06 * k; const a = this.rry; FX.foot(_sl.set(this.rpos.x + Math.sin(a) * 0.9, this.rpos.y, this.rpos.z + Math.cos(a) * 0.9), 'out', 0.5 + 0.7 * k); }
+    if (under && k > 0.15 && ln < 45 && (v.churnT = (v.churnT || 0) - dt) <= 0) { v.churnT = 0.75 + Math.random() * 0.3; SFX.play('furrow_churn', this.rpos.clone(), { vol: 0.5 + 0.5 * k, ref: 4 }); }
   }
   anim_hound(dt, v) {
     const P = this.P, t = v.t, s = v.speed;

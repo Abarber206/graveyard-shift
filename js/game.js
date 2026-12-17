@@ -251,8 +251,9 @@ const FLY = {
 const ENTRY = { turn0: 0.4, burn: 6.5, drop: 7, air: 27, white: 35, site: 35.2, hAir: 0.07, hEnd: 0.02, trip: 1.3, tripMax: 1.75, sunUp: 0.65 };
 const _shQ = new THREE.Quaternion(), _rq2b = new THREE.Quaternion(), _lampP = new THREE.Vector3(), _fxA = new THREE.Vector3(), _fxD = new THREE.Vector3(), _fxV = new THREE.Vector3(), _rainV = new THREE.Vector3(), _rainP = new THREE.Vector3(), _boltA = new THREE.Vector3();
 const _orange = new THREE.Color(), _ahead = new THREE.Vector3(), _air = new THREE.Color(), _smokeCol = new THREE.Color(), _peekV = new THREE.Vector3(), _noGlow = new THREE.Color(0, 0, 0), _eyeAt = new THREE.Vector3();
-// a hyperjump to another world: the drive winds up, punches through, drops out, brakes into orbit
-const JUMP = { punch: 2.2, drop: 6.4, end: 17.4 };
+// a hyperjump to another world, through a wormhole: the drive winds up and the mouth opens ahead, the ship goes in
+// (punch), comes out of the far one (drop), brakes into orbit
+const JUMP = { punch: 3.0, drop: 7.2, end: 18.2 };
 const DEATH_TEXT = { water: 'Drowned', clown: 'Taken', crawler: 'Mauled', pale: 'Neck snapped', mannequin: 'Caught', leech: 'Suffocated', roach: 'Eaten alive', hound: 'Eaten', furrow: 'Pulled under', slime: 'Swallowed', left: 'Left behind', friend: 'Friendly fire', blast: 'Blown apart', meteor: 'Struck by a meteor', lightning: 'Struck by lightning', impact: 'Still on the surface at impact', sister: 'Cut open', bound: 'Dissolved', executioner: 'Executed', unknown: 'Unknown' };
 
 const G = {
@@ -301,7 +302,7 @@ const G = {
     G.bombs = []; G.fuses = []; for (const b of G.blasts) for (const p of b.parts) R.scene.remove(p.o); G.blasts = [];
     for (const g of G.grenades) R.scene.remove(g.mesh); G.grenades = [];
     G.ship.snapShutters(false);
-    G.ship.glide = null; G.ship.arrive = 1; G.ship.turn = 0; G.ship.inWarp = false; G.ship.warp.visible = false; G.ship.portal.visible = false; G.ship.tunnel.visible = false; R.fx.warp = 0; G.ship.plasma.visible = false; G.ship.stars.material.uniforms.uFade.value = 1;
+    G.ship.glide = null; G.ship.arrive = 1; G.ship.turn = 0; G.ship.inWarp = false; G.ship.holeFree(); R.fx.warp = 0; G.ship.plasma.visible = false; G.ship.stars.material.uniforms.uFade.value = 1;
     HUD.reset(); Player.resetVM(); Player.clearPerks(); G.clearMarks(); CrewCam.reset();
     R.fx.fade = 0; R.fx.damage = 0; R.fx.leech = 0; R.fx.static = 0; R.fx.flash = 0; R.fx.fear = 0; R.fx.health = 1; G.adrenaline = 0; G.orbitSeed = null;
   },
@@ -1002,9 +1003,12 @@ const G = {
       SFX.play('chime', G.ship.termPos, { vol: 0.7 });
       HUD.chat('', 'Mercy Supply: drone inbound, starboard side, docking in about ' + Math.round(DELIVERY.arrive) + ' seconds.', 'sys');
     },
-    // the hyperjump to another world (the run's new route arrives with it; its sky is held back until drop-out)
-    jump() {
-      G.jumping = true; G.seq = { kind: 'jump', t: 0 };
+    // the hyperjump to another world (the run's new route arrives with it; its world is set up out of sight as the
+    // ship goes into the wormhole, and seen when it comes out)
+    jump(e) {
+      // (the far side's sky goes by where we're bound, so everyone aboard sees the same)
+      const seed = [...(e.route || '')].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+      G.jumping = true; G.seq = { kind: 'jump', t: 0, to: e.route, seed };
       HUD.closeTerminal(true);
       SFX.play('warp_charge', null, { vol: 1, dur: JUMP.punch });
     },
@@ -3425,49 +3429,66 @@ const G = {
       if (!s.swapped && t > 1.4) { s.swapped = true; G.jumping = false; G.applyRunVisuals(); }
       if (t > 3.6) { G.seq = null; S.setThrust(0, 0); }
     } else if (s.kind === 'jump') {
-      // the hyperjump: the drive winds up, the ship punches through into a tunnel of streaking light, drops out at
-      // the new world, which swells up out of the distance as the ship brakes into orbit around it
-      const J = JUMP, t = s.t, pu = S.portal.material.uniforms, tu = S.tunnel.material.uniforms;
+      // the hyperjump, through a wormhole (see the ship's buildSpace): the drive winds up and a point of space ahead
+      // starts to bend round a new star; in a blink it opens out into the mouth, the far side hanging in it, and the
+      // ship surges in. Through the throat, out of the far mouth a long way off the new world, which swells up out of
+      // the distance as the ship brakes into orbit round it; the mouth behind shrinks away to nothing
+      const J = JUMP, t = s.t, H = S.holeU, A = HOLE.a;
+      // (first, a snapshot of the sky as it stands, for the mouth to bend; through it, the sky we're bound for)
+      if (!s.shot) { s.shot = true; S.holeShot = 0; S.holeFar(SITE_LOOK[s.to] || SITE_LOOK.ashgrove, s.seed, _ahead.set(1, 0, 0)); H.uMode.value = 0; H.uL.value.set(HOLE.L, 0); H.uFarMix.value = 0; }
       if (t < J.punch) {
-        const u = t / J.punch; G.fovAdd = -5 * u * u; Player.addShake(0.05 + 0.3 * u * u); S.warp.material.uniforms.uK.value = 0;
-        // going this fast, space splits ahead of the nose: a crack, then a rip that gapes open and rushes in on the ship
-        const o = sstep(0.12, 1, u), rush = Math.pow(sstep(0.55, 1, u), 2.2);
-        S.portal.visible = o > 0; pu.uK.value = 0.06 + sstep(0.15, 0.85, o) * 1.0; S.portal.scale.setScalar(lerp(170, 620, rush));
-        S.portal.position.set(lerp(420, 34, rush), 1.6, 0);
-        R.fx.warp = 0.35 * u * u;
+        const u = t / J.punch; G.fovAdd = -5 * u * u; Player.addShake(0.05 + 0.3 * u * u);
+        // a pinprick, a new star where space starts to bend; then, in a blink, the mouth, a ball as wide as a hand at
+        // arm's length; it hangs there while the drive builds, and the ship surges in
+        const pin = sstep(0.55, 0.95, t), open = sstep(0.95, 1.2, t), ease = 1 - Math.pow(1 - open, 3) + 0.06 * Math.sin(Math.PI * open);
+        const rush = Math.pow(sstep(J.punch - 0.8, J.punch, t), 2.2);
+        const a = lerp(0.2 * pin, A, ease), D = lerp(HOLE.D, A * 1.12, Math.max(rush, 0.08 * sstep(1.2, J.punch - 0.8, t)));
+        // (a little off to the right of the nose and up, clear of the windshield's middle post, till the ship swings
+        // in at it)
+        S.hole.visible = pin > 0; H.uK.value = 1; H.uA.value = Math.max(a, 0.02); H.uP.value.set(1, 0.06 * (1 - rush), 0.14 * (1 - rush)).setLength(D);
+        H.uGlint.value = (3 + 1.5 * Math.sin(t * 37) * Math.sin(t * 23)) * pin * (1 - sstep(0.0, 0.6, open));
+        if (!s.opened && open > 0) { s.opened = true; Player.addShake(0.35); }
+        R.fx.warp = 0.12 * rush;
       } else if (t < J.drop) {
-        if (!s.punched) { s.punched = true; R.fx.flash = Math.max(R.fx.flash, 1.6); SFX.play('warp_in', null, { vol: 1 }); S.inWarp = true; S.warp.visible = true; S.portal.visible = false; S.tunnel.visible = true; }
-        // (and the further in, the more everything is drawn out: the view widening, the streaks lengthening, space
-        // pulled out from the middle, until the ship drops out at the other end)
-        const u = (t - J.punch) / (J.drop - J.punch), deep = Math.pow(u, 1.3);
-        G.fovAdd = lerp(12, 30, deep); Player.addShake(0.22 + 0.12 * deep);
-        S.warp.material.uniforms.uK.value = Math.min(1, (t - J.punch) * 3);
-        S.warp.material.uniforms.uLen.value = lerp(220, 620, deep);
-        S.stars.material.uniforms.uFade.value = Math.max(0, 1 - (t - J.punch) * 3);
-        tu.uK.value = Math.min(1, (t - J.punch) * 2) * (0.7 + 0.3 * deep);
-        R.fx.warp = lerp(0.22, 0.85, deep) * (0.94 + 0.06 * Math.sin(t * 3.1));
+        if (!s.punched) {
+          // (through the mouth: the far sky all round for a moment. Here the world we're bound for is set up, out
+          // ahead where we'll come out, though nothing of it shows in the throat but what the snapshot of it carries,
+          // which the far end of the throat comes to show as it comes up)
+          s.punched = true; R.fx.flash = Math.max(R.fx.flash, 0.12); SFX.play('warp_in', null, { vol: 1 });
+          S.inWarp = true; H.uMode.value = 1; H.uGlint.value = 0; H.uP.value.set(1, 0, 0);
+          G.jumping = false; G.applyRunVisuals(); G.jumping = true; S.arrive = 0; S.turn = 1; S.holeShot = 1;
+        }
+        // (the throat: the far end drawing away down it as the ship goes in, then the window ahead opening out as it
+        // comes up, ours behind closing up, and between them the sky wound round the walls in rings that slide back
+        // past)
+        const u = (t - J.punch) / (J.drop - J.punch), go = sstep(0.08, 1, u), deep = sstep(0, 0.12, u);
+        H.uL.value.set(lerp(HOLE.L, HOLE.Lin, deep) * (1 - go), HOLE.Lin * sstep(0, 0.9, u)); H.uFarMix.value = sstep(0.55, 0.97, u);
+        G.fovAdd = 8 * Math.sin(Math.PI * Math.min(1, u * 1.2)); Player.addShake(0.2 + 0.1 * Math.sin(Math.PI * u));
+        S.stars.material.uniforms.uFade.value = 0;
+        R.fx.warp = 0.1 + 0.05 * Math.sin(t * 3.1);
       } else {
         if (!s.dropped) {
-          s.dropped = true; R.fx.flash = Math.max(R.fx.flash, 1.3); SFX.play('warp_out', null, { vol: 1 });
-          S.inWarp = false; G.jumping = false; G.applyRunVisuals(); S.arrive = 0; S.tunnel.visible = false; S.portal.visible = true;
+          // (out of the far mouth; it's behind us now, the old sky in it)
+          s.dropped = true; SFX.play('warp_out', null, { vol: 1 });
+          S.inWarp = false; G.jumping = false; G.applyRunVisuals(); S.arrive = 0;
+          H.uMode.value = 0; S.holeTurn();
         }
-        const u = (t - J.drop) / (J.end - J.drop);
-        G.fovAdd = lerp(30, 0, sstep(0, 0.4, u)); Player.addShake(0.25 * (1 - u));
-        S.warp.material.uniforms.uK.value = Math.max(0, 1 - (t - J.drop) * 3.5);
-        S.warp.material.uniforms.uLen.value = 60;
-        S.stars.material.uniforms.uFade.value = Math.min(1, (t - J.drop) * 1.5);
+        const u = (t - J.drop) / (J.end - J.drop), b = t - J.drop;
+        G.fovAdd = 8 * (1 - sstep(0, 0.4, b)); Player.addShake(0.25 * (1 - u));
+        S.stars.material.uniforms.uFade.value = 1;
         // (it drops out a long way off, the world small, and brakes the whole way in, the world swelling slower and
         // slower until it fills the glass)
         S.arrive = 1 - Math.pow(1 - Math.min(1, u * 1.05), 2.2);
-        // out through the far side of the tear, which zips shut around the ship; dropping out nose-on to the new world,
-        // the ship eases round into its orbit as it brakes
-        const b = (t - J.drop) / 0.55;
-        S.portal.visible = b < 1; pu.uK.value = Math.pow(Math.max(0, 1 - b), 2) * 1.2; S.portal.scale.setScalar(lerp(2600, 1500, Math.min(1, b))); S.portal.position.set(90, 1.6, 0);
+        // (the mouth falls away behind and shrinks to a point, its last light a star going out)
+        const shut = sstep(0.15, 0.9, b), a = A * (1 - shut) * (1 + 0.04 * Math.sin(b * 9));
+        S.hole.visible = b < 1.3; H.uA.value = Math.max(a, 0.02); H.uP.value.set(-A * (1.15 + 9 * b * b), 0, 0); H.uK.value = 1;
+        H.uGlint.value = 2.5 * sstep(0.6, 0.85, b) * (1 - sstep(0.95, 1.25, b));
+        if (b > 1.3) S.holeFree();
+        // dropping out nose-on to the new world, the ship eases round into its orbit as it brakes
         S.turn = 1 - sstep(J.drop + 1.4, J.end, t);
-        R.fx.warp = 0.85 * Math.pow(Math.max(0, 1 - (t - J.drop) / 0.9), 2);
-        if (t > J.end) { S.arrive = 1; S.turn = 0; S.warp.visible = false; S.stars.material.uniforms.uFade.value = 1; G.fovAdd = 0; G.seq = null; R.fx.warp = 0; S.portal.visible = false; }
+        R.fx.warp = 0.1 * Math.pow(Math.max(0, 1 - b / 0.6), 2);
+        if (t > J.end) { S.arrive = 1; S.turn = 0; S.stars.material.uniforms.uFade.value = 1; G.fovAdd = 0; G.seq = null; R.fx.warp = 0; S.holeFree(); }
       }
-      S.warp.material.uniforms.uT.value = t; pu.uT.value = t; tu.uT.value = t;
     } else if (s.kind === 'doomed') {
       // the light first, from everywhere at once, then the ground coming up through you
       R.fx.white = s.t < 0.15 ? s.t / 0.15 : 1; Player.addShake(s.t < 3 ? 1.2 : 0);
@@ -3664,6 +3685,8 @@ const G = {
       R.setSunShadow(15, 120);
       // the planet is lit by the sun even while it eclipses the sun from our side
       R.bgSun.position.copy(sd.dir); R.bgSun.target.position.set(0, 0, 0);
+      // (the sky as it stands now, for a wormhole to bend)
+      if (G.ship.holeShot != null) { G.ship.skyShot(G.ship.holeShot); G.ship.holeShot = null; }
       scene.background.set(0x000000); scene.fog.density = 0.0004; scene.fog.color.set(0x000000);
       const look = SITE_LOOK[G.run.route] || SITE_LOOK.ashgrove;
       R.hemi.intensity = 0.32; R.hemi.color.set(0x2a3448); R.hemi.groundColor.set(look.tint).multiplyScalar(0.5);

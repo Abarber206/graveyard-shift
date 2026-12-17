@@ -114,6 +114,12 @@ Keep that file current when gameplay changes.
 - **Rings** (`Rings` in `exterior.js`) are ray-traced: one GLSL chunk shared by the sky over a moon (a dome round the eye)
   and the orbit view (a dome writing true depth), with the planet, moons and the ground as analytic spheres for hiding
   and shadowing, and `ringThrough` for the rings' shadow on surfaces. `ringsToday` gives the radii and lanes for a day.
+- **The jump's wormhole** (`Ship.hole`, `HOLE` in `ship.js`; timed by `JUMP` in `updateSeq`'s `'jump'`) is ray-traced on a
+  dome round the eye: each line of sight is bent round the mouth (`uMode` 0, outside) or wound down the throat (`uMode` 1,
+  inside) and looked up in a cube snapshot of the sky (`skyShot`: 0 the sky we're leaving, at the lever; 1 the one we're
+  bound for, taken as the ship goes in, which is when that world is set up, hidden by `inWarp`). What's through the mouth
+  from outside is the shader's own sky (`farSky`, set up by `holeFar`), fading into snapshot 1 as the far end comes up.
+  The snapshots are freed when it's over (`holeFree`).
 - **Orbits are per day** (`orbitsToday`): the orbit view (`bodiesAround`) and each landing's sky (`G.skyToday`) read the
   same numbers, so they always agree. The orbit view draws moons nearer the world than they are, so their shadows are
   reckoned out along the line of sight at their real distance (`uLift` in `setBodies`), and they hide the rings without

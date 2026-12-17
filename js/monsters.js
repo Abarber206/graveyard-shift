@@ -9,15 +9,19 @@ const MON_DEFS = {
   // (they come a few at a time: swarm, so a handful of them counts as one thing against the site's cap; see hostSpawnInterior)
   roach: { name: 'Roaches', hp: 1, zone: 'in', power: 0.5, radius: 0.18, height: 0.15, doors: false, swarm: true },
   hound: { name: 'Hollow Hound', hp: 5, zone: 'out', power: 2, radius: 0.7, height: 1.2 },
+  // (by day, under the ground: only the ridge of earth it pushes up shows, until it comes up under someone)
+  furrow: { name: 'The Furrow', hp: 4, zone: 'out', power: 2, radius: 0.8, height: 1.4 },
   // (its body fills a corridor; what it steers by is a small core, so it can squeeze through any doorway)
   slime: { name: 'The Seep', hp: 9999, zone: 'in', power: 3, radius: 0.55, height: 2.8 },
   sister: { name: 'The Sisters', hp: 3, zone: 'in', power: 2, radius: 0.32, height: 1.75, radio: true },
   bound: { name: 'The Bound', hp: 4, zone: 'in', power: 2, radius: 0.36, height: 1.8, radio: true },
-  // (never one of a site's own: what the core's alarm brings up from below; see G.hostCoreTaken)
+  // (never one of a site's own: what pulling the core brings up from below; see G.hostCoreTaken)
   executioner: { name: 'The Executioner', hp: 9999, zone: 'in', power: 4, radius: 0.55, height: 2.6, radio: true },
   // (like the Seep: what it steers by is a small core; its body is a box as wide as a corridor, see Monster.push)
   clown: { name: 'The Clown', hp: 9999, zone: 'in', power: 4, radius: 0.55, height: 2.9, radio: true },
 };
+// (what the small ones keep out of the way of; see Monster.keepClear)
+const BIG = new Set(['slime', 'executioner', 'clown']);
 const BESTIARY = {
   clown: 'Too big for the building. It walks the lower floors bent double under the ceiling, a shoulder to each wall, and there is no getting past it in a corridor. It has to fold itself through every doorway, slowly. It is slower than you are, and it does not need to be fast: it hears you through the floors, it knows the short way round, and it gets to the corridor you need before you do. Listen for the shoes, the giggle, the music box. In a room you can get round it. Do not let it walk you into a room with one door.',
   crawler: 'Low, eyeless, mostly mouth. It feels movement and hears footsteps: keep still and it may pass you by. Once it notices you it screams, and others come. It charges in a straight line at where you are going and is terrible at corners. It cannot stop quickly. Four solid hits will put it down. It cannot work a door: shut one behind you and it stays shut. Slam one in its face and it hits it full tilt and is left reeling.',
@@ -26,6 +30,7 @@ const BESTIARY = {
   leech: 'Clings to ceilings above corridors and doorways, where people pass, and drops onto the head of whoever passes beneath. It moves to where it hears footsteps. Suffocates its host. Look up. Mash [E] to tear it off, or have a crewmate hit it with a shovel. It cannot open a door: it goes round, or waits by one for somebody to open it.',
   roach: 'Roaches the size of a boot, two or three together. They scuttle about in fits and starts, a dash and a dead stop, feelers going. They hear footsteps and feel anyone moving near them, and come at you in a rush along the floor, quicker than you walk but not as quick as you run; one bites at your ankles and is off again, round and back for another. They cannot stand light: put a beam on them and they scatter for the dark. They cannot work a door. One blow kills one.',
   hound: 'Roams the surface from 7 PM. Completely blind, though where its eyes were shines back in a flashlight beam; hunts by sound, and close to, by smell: do not stand still next to one, move away quietly. Walk, crouch, keep quiet. One that howls is calling the others. They will follow you into the ship if the hatch is open.',
+  furrow: 'Out by day, under the ground. All you see is a ridge of earth pushing along, and the dust off it. It feels footsteps through the soil: running carries a long way, walking a little, creeping hardly at all. When it is right under you the ground swells and shakes, and a moment later its jaws come up out of it. Get off the spot. It cannot cross paving, or come near the ship. Up, it can be hit, and a blow drives it back under. It goes deep when the hounds come out.',
   sister: 'They come in twos and threes, in what is left of their uniforms. Blind: they go for light. Turn a flashlight on one, or carry a lit lamp past it, and the whole ward comes for you, jerking and stopping and jerking on. Kill the light and keep still and they lose you; they will stand where they stopped, twitching, a long time. Three hits.',
   bound: 'Looks like a body. Lies on the floor like one, in a corridor, in a doorway, round a corner, where people pass; it hears you coming and lies down in your way. It gets up when you are close enough to touch it. No arms, no face, and a hole at the top it retches through: keep out of the mist, it eats through a suit. Slow, but it does not give up easily. Four hits. Walk wide round anything lying down.',
   executioner: 'Nobody has a body cam recording of it from the front. Pulling a core sets off the alarm, and sometimes the alarm brings it up from below: a great figure in an iron hood, dragging a blade longer than you are. You will hear it before you see it. It does not run, it does not stop, and nothing we have so much as marks it. When it lifts the blade, get out of reach. Then get out of the building.',
@@ -77,6 +82,10 @@ const MonModels = (() => {
     roachWing: () => M('roachWing', () => S({ map: TEX.get('darkflesh'), color: 0x9a5a2a, roughness: 0.16, metalness: 0.25 }, 5, 0.4)),
     roachLeg: () => M('roachLeg', () => new THREE.MeshStandardMaterial({ color: 0x24140a, roughness: 0.35, metalness: 0.15 })),
     hound: () => M('hound', () => new THREE.MeshStandardMaterial({ map: TEX.get('darkflesh'), color: 0x6a5450, roughness: 0.6 })),
+    // the Furrow's: a pale, grubby hide that has never seen the sun, and the clods of earth it heaves up
+    furrow: () => M('furrow', () => S({ map: TEX.get('darkflesh'), color: 0xa08a74, roughness: 0.45 }, 3, 1)),
+    soil: () => M('soil', () => new THREE.MeshStandardMaterial({ map: TEX.get('rock'), color: 0x9a8668, roughness: 1, flatShading: true })),
+    soilDark: () => M('soilDark', () => new THREE.MeshStandardMaterial({ map: TEX.get('rock'), color: 0x5a4a38, roughness: 1, flatShading: true })),
     leg: () => M('leg', () => new THREE.MeshStandardMaterial({ color: 0x1c1614, roughness: 0.6 })),
     sinew: () => M('sinew', () => S({ map: TEX.get('flesh'), color: 0x7a5a52, roughness: 0.45 }, 4, 1)),
     claw: () => M('claw', () => new THREE.MeshStandardMaterial({ color: 0x2a2420, roughness: 0.35, metalness: 0.1 })),
@@ -311,6 +320,34 @@ const MonModels = (() => {
     // A starved, eyeless thing the size of a pony: a deep ribcage with the ribs standing out under the skin, a pinched
     // waist, heavy haunches, bony plates down the spine; a long blind skull with a heavy brow and flared nostrils over
     // tapered jaws crowded with teeth; long legs on clawed paws; a whip of a tail.
+    // The Furrow: under the ground, a ridge of heaved earth and clods; below it a thick grub-pale neck as wide as a
+    // barrel, and on top of that five long hooked jaws folded shut to a point, which open like a flower when it comes
+    // up, round a ring of teeth and a wet dark throat
+    furrow() {
+      const root = new THREE.Group(), P = {};
+      const m = mats.furrow(), soil = mats.soil(), tooth = mats.tooth(), gum = mats.gum();
+      P.mound = grp(root, 0, 0, 0);
+      // (broken earth: a lumpy heap, a crest along its top where it splits, the turned dark soil showing in the crack)
+      mk(lumpy(0.7, 7, 0.25), soil, P.mound, 0, -0.08, 0).scale.set(1, 0.5, 1.5);
+      mk(lumpy(0.42, 19, 0.3), soil, P.mound, 0, 0.12, 0.1).scale.set(0.8, 0.55, 1.6);
+      mk(new THREE.BoxGeometry(0.12, 0.06, 1.3), mats.soilDark(), P.mound, 0, 0.3, 0.05);
+      P.clods = [];
+      for (let i = 0; i < 9; i++) { const a = (i / 9) * TAU + 0.3 * Math.sin(i * 7), r = 0.45 + 0.25 * ((i * 37) % 5) / 5; P.clods.push(mk(new THREE.DodecahedronGeometry(0.08 + 0.05 * (i % 3)), soil, P.mound, Math.cos(a) * r * 0.8, 0.05, Math.sin(a) * r * 1.3, i, i * 2, 0)); }
+      P.maw = grp(root, 0, -1.8, 0);
+      mk(new THREE.CylinderGeometry(0.4, 0.5, 1.8, 12), m, P.maw, 0, -0.9, 0);
+      for (let i = 0; i < 4; i++) mk(new THREE.TorusGeometry(0.44 + i * 0.015, 0.035, 5, 14), m, P.maw, 0, -0.25 - i * 0.4, 0, Math.PI / 2);
+      mk(new THREE.CircleGeometry(0.34, 14), gum, P.maw, 0, 0.02, 0, -Math.PI / 2);
+      for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU, tg = grp(P.maw, Math.cos(a) * 0.3, 0.02, Math.sin(a) * 0.3); tg.rotation.y = -a; mk(new THREE.ConeGeometry(0.03, 0.14, 4), tooth, tg, 0, 0.06, 0, 0, 0, 0.5); }
+      P.petals = [];
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * TAU, pv = grp(P.maw, Math.cos(a) * 0.36, 0, Math.sin(a) * 0.36); pv.rotation.y = -a + Math.PI / 2;
+        const leaf = grp(pv);
+        mk(new THREE.ConeGeometry(0.17, 1.0, 5), m, leaf, 0, 0.5, 0).scale.set(1, 1, 0.45);
+        for (let k = 0; k < 3; k++) mk(new THREE.ConeGeometry(0.025, 0.12, 4), tooth, leaf, 0, 0.2 + k * 0.22, -0.07, -Math.PI / 2);
+        P.petals.push(leaf);
+      }
+      root.userData.parts = P; return root;
+    },
     hound() {
       const root = new THREE.Group(), P = {};
       const m = mats.hound(), sin = mats.sinew(), bone = mats.claw(), gum = mats.gum(), tooth = mats.tooth();
@@ -441,12 +478,16 @@ const MonModels = (() => {
       mk(sph(0.28, 14), skin, P.hips).scale.set(1.1, 0.7, 0.85);
       const skirt = mk(new THREE.CylinderGeometry(0.3, 0.4, 1.15, 12, 1, true), apron, P.hips, 0, -0.52, 0); skirt.scale.set(1.1, 1, 0.85);
       mk(new THREE.TorusGeometry(0.3, 0.035, 5, 14), dark, P.hips, 0, 0.04, 0, Math.PI / 2).scale.set(1.1, 0.85, 1);
-      P.ll = limb(P.hips, -0.17, -0.05, 0, 0.11, 0.6, 0.09, 0.6, skin);
-      P.lr = limb(P.hips, 0.17, -0.05, 0, 0.11, 0.6, 0.09, 0.6, skin);
+      P.ll = limb(P.hips, -0.19, -0.05, 0, 0.15, 0.6, 0.12, 0.6, skin);
+      P.lr = limb(P.hips, 0.19, -0.05, 0, 0.15, 0.6, 0.12, 0.6, skin);
       for (const L of [P.ll, P.lr]) mk(new THREE.BoxGeometry(0.16, 0.1, 0.32), dark, L.end, 0, -0.03, 0.06);
       P.torso = grp(P.hips, 0, 0.08, 0);
-      mk(lumpy(0.3, 11, 0.12), skin, P.torso, 0, 0.42, 0).scale.set(1.25, 1.3, 0.85);
-      mk(sph(0.24, 12), skin, P.torso, 0, 0.12, 0.02).scale.set(1.15, 0.9, 0.9);
+      mk(lumpy(0.3, 11, 0.12), skin, P.torso, 0, 0.42, 0).scale.set(1.5, 1.3, 0.95);
+      mk(sph(0.24, 12), skin, P.torso, 0, 0.12, 0.02).scale.set(1.35, 0.95, 1.0);
+      // (a slab of a chest and a gut hanging over the apron's belt, shoulders like a yoke)
+      mk(sph(0.2, 12), skin, P.torso, 0, 0.5, 0.12).scale.set(1.6, 0.9, 0.7);
+      mk(sph(0.22, 12), skin, P.torso, 0, 0.02, 0.1).scale.set(1.25, 0.85, 1.0);
+      for (const sd of [-1, 1]) mk(sph(0.17, 10), skin, P.torso, sd * 0.36, 0.66, 0).scale.set(1.1, 0.8, 1);
       P.neck = grp(P.torso, 0, 0.8, 0);
       mk(cap(0.1, 0.1, 8), skin, P.neck, 0, 0.05, 0);
       P.head = grp(P.neck, 0, 0.12, 0);
@@ -456,9 +497,9 @@ const MonModels = (() => {
       for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; mk(sph(0.018, 6), dark, P.head, Math.cos(a) * 0.29, 0.04, Math.sin(a) * 0.33 - 0.04); }
       mk(new THREE.BoxGeometry(0.02, 0.32, 0.02), mats.void(), P.head, 0, 0.4, 0.27).rotation.x = -0.17;
       for (const [x, z, l] of [[-0.22, 0.12, 0.5], [0.2, 0.1, 0.35], [0.05, 0.24, 0.6], [-0.1, -0.25, 0.45]]) for (let k = 0; k < l / 0.06; k++) mk(new THREE.TorusGeometry(0.022, 0.006, 4, 8), dark, P.head, x, -0.06 - k * 0.055, z, 0, k % 2 ? Math.PI / 2 : 0, 0);
-      P.al = limb(P.torso, -0.42, 0.66, 0, 0.09, 0.55, 0.075, 0.55, skin);
-      P.ar = limb(P.torso, 0.42, 0.66, 0, 0.09, 0.55, 0.075, 0.55, skin);
-      for (const L of [P.al, P.ar]) { mk(sph(0.11, 10), skin, L.a); mk(sph(0.08, 8), skin, L.end, 0, -0.05, 0).scale.set(1, 1.3, 0.8); }
+      P.al = limb(P.torso, -0.46, 0.66, 0, 0.13, 0.55, 0.11, 0.55, skin);
+      P.ar = limb(P.torso, 0.46, 0.66, 0, 0.13, 0.55, 0.11, 0.55, skin);
+      for (const L of [P.al, P.ar]) { mk(sph(0.15, 10), skin, L.a); mk(sph(0.11, 8), skin, L.end, 0, -0.05, 0).scale.set(1, 1.3, 0.8); }
       // the blade: a great flat slab of rusted iron, hung from the right fist, its tip dragging
       P.blade = grp(P.ar.end, 0, -0.08, 0);
       mk(new THREE.CylinderGeometry(0.035, 0.035, 0.42, 6), dark, P.blade, 0, 0, 0, Math.PI / 2, 0, 0);
@@ -562,7 +603,37 @@ const MonModels = (() => {
   // (built in their own units; drawn so they stand as tall as MON_DEFS says: the Pale and the Executioner were 2.95 and
   // 3.26 m, through every doorway's lintel and, the Executioner, every corridor's 3 m ceiling)
   const FIT = { pale: 0.8, executioner: 0.8, sister: 0.9, mannequin: 0.87, clown: 0.92 };
-  return { tintSlime, retri, FIT, build(type) { const g = B[type](); g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } }); if (FIT[type]) g.scale.setScalar(FIT[type]); return g; } };
+  // Fewer draws: under each joint, the plain parts that move with it and share a material are welded into one mesh (a
+  // hound's ribs and spine plates, a crawler's teeth, a roach's leg segments), so what was a hundred draws (twice over,
+  // with its shadow) is a couple of dozen. Anything the animation reaches for by name (userData.parts) is left alone.
+  // Each kind's welded geometry is worked out once and shared by every one of it
+  const slimCache = new Map();
+  function slim(root, type) {
+    const keep = new Set(), seen = new Set();
+    const mark = (v, d) => { if (!v || typeof v !== 'object' || d > 4 || seen.has(v)) return; seen.add(v); if (v.isObject3D) { keep.add(v); return; } if (v.isMaterial || v.isTexture) return; for (const k in v) mark(v[k], d + 1); };
+    mark(root.userData.parts, 0);
+    let n = 0; const cached = slimCache.get(type), made = [];
+    root.traverse((o) => {
+      const groups = new Map();
+      for (const c of o.children) {
+        if (!c.isMesh || c.isSkinnedMesh || c.children.length || keep.has(c) || !c.visible || c.material.vertexColors || Array.isArray(c.material)) continue;
+        if (!groups.has(c.material)) groups.set(c.material, []);
+        groups.get(c.material).push(c);
+      }
+      for (const [mat, list] of groups) {
+        if (list.length < 2) continue;
+        const k = n++;
+        let geo = cached && cached[k];
+        if (!geo) { geo = mergeGeoList(list.map((c) => { c.updateMatrix(); return { geo: c.geometry, matrix: c.matrix }; })); if (!geo) continue; }
+        made[k] = geo;
+        const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = false; m.userData.shared = true;
+        for (const c of list) { o.remove(c); c.geometry.dispose(); }
+        o.add(m);
+      }
+    });
+    if (!cached) slimCache.set(type, made);
+  }
+  return { tintSlime, retri, FIT, build(type) { const g = B[type](); slim(g, type); g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } }); if (FIT[type]) g.scale.setScalar(FIT[type]); return g; } };
 })();
 
 const _dp = new THREE.Vector3(), _sp = new THREE.Vector3(), _sl = new THREE.Vector3(), _sl2 = new THREE.Vector3(), _bx = new THREE.Box3(), _hp = new THREE.Vector3(), _ft = new THREE.Vector3();
@@ -580,6 +651,7 @@ const MON_CFG = {
   leech: { tau: 8, ear: 2.4, K: { voice: 0.6 } },
   roach: { tau: 5, ear: 0.8, K: { step: 1.4 } },
   hound: { tau: 8, ear: 1 },
+  furrow: { tau: 6, ear: 0.8, K: { step: 1.6, voice: 0.2, other: 0.6 } },
   slime: { tau: 15, ear: 1, K: { step: 1.5, voice: 0.3, door: 0.6 } },
   sister: { tau: 10, ear: 1 },
   bound: { tau: 12, ear: 0.6, eye: { range: 18, cone: -0.3, dark: 6, touch: 1.5 }, find: { range: 14, cone: 0.1, dark: 6, touch: 1.5 } },
@@ -590,7 +662,7 @@ class Monster {
   constructor(game, id, type, x, y, z) {
     this.g = game; this.id = id; this.type = type; this.def = MON_DEFS[type]; this.cfg = MON_CFG[type]; this.mem = new Map();
     this.pos = new THREE.Vector3(x, y, z); this.ry = Math.random() * TAU;
-    this.state = type === 'leech' ? 'crawl' : type === 'hound' ? 'wander' : type === 'pale' ? 'lurk' : type === 'sister' ? 'stand' : type === 'bound' ? 'lie' : type === 'executioner' ? 'walk' : 'roam';
+    this.state = type === 'leech' ? 'crawl' : type === 'hound' ? 'wander' : type === 'furrow' ? 'burrow' : type === 'pale' ? 'lurk' : type === 'sister' ? 'stand' : type === 'bound' ? 'lie' : type === 'executioner' ? 'walk' : 'roam';
     this.st = 0; this.hp = this.def.hp; this.extra = -1;
     this.target = null; this.goal = null; this.path = null; this.pathT = 0; this.pathGoal = null;
     this.stun = 0; this.atk = 0; this.anger = 0; this.stare = 0; this.seenCd = 0; this.speedNow = 0; this.grip = 100; this.dmgAcc = 0;
@@ -904,8 +976,10 @@ class Monster {
   // someone keeping still a few steps off isn't there to it) and it hears, footsteps best. Once it has you it screeches,
   // which brings any other of its kind near enough to hear (round by another way), then charges at where you're going,
   // dead straight, turning badly. Lose it and it runs on the way you were going, then noses through the nearest rooms.
+  // the power out (a blackout, or the core pulled): the building's theirs. Every one of them is a little bolder in it
+  dark() { return !!this.g.round && !this.g.round.power; }
   ai_crawler(dt) {
-    const fac = this.g.fac;
+    const fac = this.g.fac, dark = this.dark();
     this.scanT -= dt;
     const feel = () => {
       if (this.scanT > 0) return null;
@@ -913,9 +987,10 @@ class Monster {
       const f = this.forward(); let best = null, bd = Infinity;
       for (const p of this.playersIn()) {
         const dx = p.pos.x - this.pos.x, dz = p.pos.z - this.pos.z, d = Math.hypot(dx, dz);
-        if (d > 22 || Math.abs(p.pos.y - this.pos.y) > 2.5) continue;
+        // (in a blackout it feels for you further off, and keeping still is no use within a few steps of it)
+        if (d > (dark ? 28 : 22) || Math.abs(p.pos.y - this.pos.y) > 2.5) continue;
         const e = Brain.P.get(p.id);
-        if (d > 3 && !(e ? e.spd > 1 : p.moving)) continue;
+        if (d > (dark ? 4.5 : 3) && !(e ? e.spd > 1 : p.moving)) continue;
         if (d > 5 && (dx * f.x + dz * f.z) / (d || 1) < 0.15) continue;
         if (d < bd && this.clearTo(p)) { bd = d; best = p; }
       }
@@ -926,6 +1001,7 @@ class Monster {
       case 'roam': case 'search': case 'investigate': {
         const p = feel();
         if (p) { this.spotted(p); break; }
+        if (this.keepClear(dt)) break;
         const h = Brain.hear(this, this.cfg.ear, this.cfg.K);
         if (h && (this.state !== 'investigate' || h.loud > (this.heardL || 0) + 0.1 || this.st > 3)) {
           this.setState('investigate'); this.goal = { x: h.x, z: h.z, y: h.y }; this.heardL = h.loud; this.flank = null;
@@ -934,9 +1010,9 @@ class Monster {
         if (this.state === 'roam') {
           // (wandering, it keeps to where the crew have been)
           if (!this.goal || this.st > 18) { this.goal = this.randomGoal(6, 30, null, (k) => 1 + 4 * Brain.heat(k)); this.st = 0; }
-          if (this.moveTo(this.goal.x, this.goal.z, 2.2, dt) < 1) this.goal = null;
+          if (this.moveTo(this.goal.x, this.goal.z, dark ? 3.2 : 2.2, dt) < 1) this.goal = null;
         } else if (this.state === 'investigate') {
-          const rem = this.moveTo(this.goal.x, this.goal.z, 3.6, dt, { gy: this.goal.y });
+          const rem = this.moveTo(this.goal.x, this.goal.z, dark ? 4.6 : 3.6, dt, { gy: this.goal.y });
           if (rem < 1.2 || this.st > 9) {
             if (this.flank) { this.goal = this.flank; this.flank = null; this.st = 0; }
             else { this.setState('search'); this.plan = this.sweepPlan(this.goal); this.planT = 0; }
@@ -1021,6 +1097,7 @@ class Monster {
         else if (hp && hp.id === this.target) { this.lastKnown = { x: h.x, z: h.z, y: h.y }; this.lastSeenT = Math.min(this.lastSeenT, 1); }
       }
     }
+    if ((this.state === 'roam' || this.state === 'freeze') && this.keepClear(dt)) return;
     switch (this.state) {
       case 'roam': {
         if (this.st > (this.dash || 1.2)) { this.setState('freeze'); this.dash = 0.4 + Math.random() * 1.8; if (Math.random() < 0.5) this.goal = null; break; }
@@ -1075,6 +1152,23 @@ class Monster {
     this.target = p.id; this.extra = p.id; this.setState('spot'); this.plan = null; this.flank = null;
     this.lastKnown = { x: p.pos.x, z: p.pos.z, y: p.pos.y };
     Brain.call(this, 25, (o) => { if (o.state === 'roam' || o.state === 'search' || o.state === 'investigate') o.flankTo(p, this); });
+    // (and the screech carries: whatever else is prowling the floors near enough to hear it comes to see what it's found)
+    this.g.addNoise(this.center(), 30, 'in', p.id, 'cry', this.id);
+  }
+  // Something far bigger close by on its floor (the Seep, the Executioner, the Clown): the small ones keep out of its
+  // way. Looked for twice a second; true when it's sent this one off
+  keepClear(dt) {
+    if ((this.clearT = (this.clearT || 0) - dt) > 0) return false;
+    this.clearT = 0.5;
+    const fac = this.g.fac;
+    for (const o of this.g.monsters.values()) {
+      if (o.dead || !BIG.has(o.type) || Math.abs(o.pos.y - this.pos.y) > 2.5) continue;
+      if (Math.hypot(o.pos.x - this.pos.x, o.pos.z - this.pos.z) > 7 || !fac.los(this.pos.x, this.pos.z, o.pos.x, o.pos.z)) continue;
+      if (this.type === 'roach') { this.scatter(o); return true; }
+      const W = fac.W, g = this.randomGoal(6, 16, null, (k) => { const i = k % W, dx = fac.cx(i) - o.pos.x, dz = fac.cz((k - i) / W) - o.pos.z; return 0.05 + dx * dx + dz * dz; });
+      if (g) { this.setState('roam'); this.goal = g; this.st = 0; return true; }
+    }
+    return false;
   }
   // called in on p by another: it makes for whichever way into where p is lies furthest from the one that called it
   flankTo(p, lead) {
@@ -1112,7 +1206,7 @@ class Monster {
     if (this.moveTo(g.x, g.z, speed, dt, { gy: g.y }) < 1.2 || this.planT > 8) { this.plan.shift(); this.planT = 0; }
   }
   ai_pale(dt) {
-    const fac = this.g.fac;
+    const fac = this.g.fac, dark = this.dark();
     this.seenCd -= dt; this.cool -= dt;
     // (what a glance has stirred up settles again in a minute or so: only looks close together tip it over)
     if (this.state !== 'chase') this.anger = Math.max(0, this.anger - dt * 0.1);
@@ -1167,10 +1261,12 @@ class Monster {
         if (prey === tgt && !Brain.mayKill(this, tgt)) this.creep = Math.min(this.creep, 2.2);
         if (this.creep > 0.9 && !this.breathed) { this.breathed = true; this.g.emitSound('breath', new THREE.Vector3(this.pos.x, this.pos.y + 2.1, this.pos.z), { vol: 1.6, ref: 1.5 }); }
         if (this.creep <= 0) this.breathed = false;
-        if (this.creep > 2.6) { gx = tgt.pos.x; gz = tgt.pos.z; }
+        // (in a blackout it doesn't linger behind you as long before it closes in)
+        const close = dark ? 1.7 : 2.6;
+        if (this.creep > close) { gx = tgt.pos.x; gz = tgt.pos.z; }
         // (unseen and a way off it moves fast; let loose on someone heading home, it gets ahead of them on their way out
         // and waits there, out of their sight)
-        let sp = this.creep > 2.6 ? 2.8 : d > 14 ? (seenByAny ? 3.0 : 6.5) : d > 5 ? 3.0 : 2.4, gy = tgt.pos.y;
+        let sp = this.creep > close ? 2.8 : d > 14 ? (seenByAny ? 3.0 : dark ? 8 : 6.5) : d > 5 ? (dark ? 3.6 : 3.0) : 2.4, gy = tgt.pos.y;
         if (prey === tgt && d > 14 && Brain.homebound(tgt)) {
           if ((this.cutT = (this.cutT || 0) - dt) <= 0) { this.cutT = 2; this.cut = Brain.cutoff(this, tgt, 6.5); }
           if (this.cut) { gx = this.cut.x; gz = this.cut.z; gy = this.cut.y; if (Math.hypot(gx - this.pos.x, gz - this.pos.z) < 1) sp = 0; }
@@ -1181,7 +1277,8 @@ class Monster {
         if (seenByTarget && prey === tgt && Brain.mayKill(this, tgt)) { this.setState('chase'); this.g.emitSound('hiss', this.pos, { vol: 1.2 }); break; }
         if (seenByAny) {
           if (seenByTarget) { if (this.seenCd <= 0) { this.anger += 1; this.seenCd = 1.2; } this.stare += dt; }
-          if (this.anger >= 4) { this.setState('chase'); break; }
+          // (and in the dark it takes less to turn it on you)
+          if (this.anger >= (dark ? 3 : 4)) { this.setState('chase'); break; }
           this.fleeGoal = this.hiddenSpot(tgt); this.setState('flee'); break;
         }
         if (!seenByTarget && this.reaches(tgt, 1.4)) {
@@ -1192,7 +1289,7 @@ class Monster {
       }
       case 'flee': {
         if (seenByTarget) this.stare += dt;
-        if (this.stare > 2.2 || this.anger >= 4) { this.setState('chase'); this.g.emitSound('hiss', this.pos, { vol: 1.2 }); break; }
+        if (this.stare > (dark ? 1.6 : 2.2) || this.anger >= (dark ? 3 : 4)) { this.setState('chase'); this.g.emitSound('hiss', this.pos, { vol: 1.2 }); break; }
         const rem = this.moveTo(this.fleeGoal.x, this.fleeGoal.z, 7.5, dt);
         if ((rem < 1 || this.st > 4) && !seenByAny) this.setState('stalk');
         if (rem < 1 && seenByAny) this.fleeGoal = this.hiddenSpot(tgt);
@@ -1258,7 +1355,7 @@ class Monster {
       case 'drawn': {
         const tgt = this.target != null ? this.g.players.get(this.target) : null;
         if (!tgt || !tgt.alive || tgt.zone !== 'in' || !this.lastKnown) { this.setState('stand'); this.target = null; break; }
-        this.extra = tgt.id;
+        this.extra = tgt.id; this.underRed = false;
         // (jerking along: a lurch, a stop, a lurch)
         const go = Math.sin(this.st * 6.3 + this.id) > -0.35 ? 1 : 0.1;
         const rem = this.moveTo(this.lastKnown.x, this.lastKnown.z, 3.7 * go, dt, { gy: this.lastKnown.y });
@@ -1283,9 +1380,23 @@ class Monster {
           if (Math.sin(((1.1 - j.t) / 1.1) * j.n * TAU) > 0.7) this.stepToward(this.pos.x + Math.sin(j.a), this.pos.z + Math.cos(j.a), 2.2, dt, 9); else this.speedNow = 0;
           break;
         }
+        // with the power out they feel the red lamps' warmth and drift in under the nearest one on their floor, and stand
+        // there in its glow: what light there is, they're waiting in it
+        // (looked for again every couple of seconds till there is one: the red comes on a fitting at a time)
+        if (this.dark() && !this.goal && !this.underRed && (this.redT = (this.redT || 0) - dt) <= 0) {
+          let best = null, bd = 18; this.redT = 2;
+          for (const l of fac.lamps) {
+            if (l.state !== 'emergency' || l.noMesh || l.shaft != null || Math.abs(l.fy - this.pos.y) > 1.5) continue;
+            const d = Math.hypot(l.x - this.pos.x, l.z - this.pos.z);
+            if (d < bd && fac.walkable(fac.ti(l.x), fac.tj(l.z))) { bd = d; best = l; }
+          }
+          if (best) this.underRed = true;
+          if (best && bd > 1.2) { this.goal = { x: best.x + Math.sin(this.id) * 0.8, z: best.z + Math.cos(this.id) * 0.8 }; this.st = 0; }
+        }
+        if (!this.dark()) this.underRed = false;
         // now and then a few steps somewhere close by on its own floor, slowly
-        if (!this.goal && this.st > 10 + (this.id % 7) * 2) { this.goal = this.randomGoal(2, 8); this.st = 0; }
-        if (this.goal) { if (this.moveTo(this.goal.x, this.goal.z, 0.8, dt) < 0.6 || this.st > 12) { this.goal = null; this.st = 0; } }
+        if (!this.goal && !(this.dark() && this.underRed) && this.st > 10 + (this.id % 7) * 2) { this.goal = this.randomGoal(2, 8); this.st = 0; }
+        if (this.goal) { if (this.moveTo(this.goal.x, this.goal.z, this.dark() ? 1.3 : 0.8, dt) < 0.6 || this.st > (this.dark() ? 25 : 12)) { this.goal = null; this.st = 0; } }
         else this.speedNow = 0;
       }
     }
@@ -1481,7 +1592,9 @@ class Monster {
       this.setState('hunt');
       // (close to any of you it keeps to a pace a crewmate's screen, a moment behind, can't catch it covering)
       let near = Infinity; for (const p of this.playersIn()) near = Math.min(near, Math.hypot(p.pos.x - this.pos.x, p.pos.z - this.pos.z));
-      const rem = this.moveTo(this.lastKnown.x, this.lastKnown.z, near < 6 ? 4.5 : 9.8, dt, { turn: 20, gy: this.lastKnown.y });
+      // (in a blackout, the whole building dark but for the red, it covers the ground quicker still)
+      const dark = this.dark();
+      const rem = this.moveTo(this.lastKnown.x, this.lastKnown.z, near < 6 ? (dark ? 5.5 : 4.5) : dark ? 12 : 9.8, dt, { turn: 20, gy: this.lastKnown.y });
       if (!this.aware && rem < 1.2) this.memory -= dt * 3;
       // (not let loose on you: it has its hands on you a moment, then stands stock still a while, and is gone)
       if (this.reaches(tgt, 1.05) && !this.strike(tgt, 'mannequin', 25)) { this.obsT = 6; this.target = null; this.goal = this.randomGoal(10, 25); }
@@ -1490,7 +1603,7 @@ class Monster {
       const n = Brain.hear(this, this.cfg.ear);
       if (n) { this.goal = { x: n.x, z: n.z }; this.st = 0; }
       if (!this.goal || this.st > 15) { this.goal = this.randomGoal(8, 30); this.st = 0; }
-      if (this.moveTo(this.goal.x, this.goal.z, n ? 6 : 3.5, dt) < 1) this.goal = null;
+      if (this.moveTo(this.goal.x, this.goal.z, (n ? 6 : 3.5) * (this.dark() ? 1.4 : 1), dt) < 1) this.goal = null;
     }
   }
   ai_leech(dt) {
@@ -1746,6 +1859,63 @@ class Monster {
       else if ((this.stuckT += dt) > 2) { this.goal = this.randomGoal(8, 20); this.stuckT = 0; if (this.state === 'chase') this.setState('investigate'); }
     } else this.stuckT = 0;
   }
+  // The Furrow, under the ground by day. It feels footsteps through the soil and pushes along after them (a ridge of
+  // earth, dust coming off it), and when someone's on top of it the ground swells and shakes for most of a second
+  // before its jaws come up through it, at where they were standing. It can't get through paving or under the ship's
+  // pad; a blow while it's up drives it back down. When the hounds come out, it goes deep
+  ai_furrow(dt) {
+    const ext = this.g.ext;
+    const soft = (x, z) => !(ext && ext.paved(x, z)) && !(Math.abs(x) < 16 && Math.abs(z) < 10) && Math.hypot(x, z) < 150;
+    const onTop = (r) => { let best = null, bd = r; for (const p of this.playersIn()) { const d = Math.hypot(p.pos.x - this.pos.x, p.pos.z - this.pos.z); if (d < bd && Math.abs(p.pos.y - this.pos.y) < 2 && !this.g.inShip(p) && soft(p.pos.x, p.pos.z)) { bd = d; best = p; } } return best; };
+    // (straight along under the ground, to the edge of anything hard)
+    const go = (tx, tz, sp) => {
+      const dx = tx - this.pos.x, dz = tz - this.pos.z, d = Math.hypot(dx, dz);
+      if (d < 0.3) { this.speedNow = 0; return d; }
+      this.turnTo(Math.atan2(dx, dz), 3, dt);
+      const f = this.forward(), s = Math.min(d, sp * dt), nx = this.pos.x + f.x * s, nz = this.pos.z + f.z * s;
+      if (!soft(nx, nz)) { this.speedNow = 0; this.blocked = (this.blocked || 0) + dt; return d; }
+      this.blocked = 0; this.pos.x = nx; this.pos.z = nz; this.pos.y = this.g.groundAt(nx, nz); this.speedNow = s / Math.max(dt, 1e-4);
+      return d - s;
+    };
+    const heard = () => { if (this.cool > 0) return null; const h = Brain.hear(this, this.cfg.ear, this.cfg.K); return h && h.pid != null && soft(h.x, h.z) ? h : null; };
+    this.cool -= dt;
+    if (this.state === 'leave') { this.speedNow = 0; if (this.st > 2 && !this.gone) { this.gone = true; this.g.emit({ e: 'monDel', id: this.id }); } return; }
+    if (this.g.round && this.g.round.time >= 19 * 60 && (this.state === 'burrow' || this.state === 'listen')) { this.setState('leave'); return; }
+    switch (this.state) {
+      case 'burrow': case 'track': case 'listen': {
+        const h = heard();
+        if (h && (this.state !== 'track' || h.pid === this.target || h.loud > (this.heardL || 0))) { this.goal = { x: h.x, z: h.z }; this.target = h.pid; this.heardL = h.loud; if (this.state !== 'track') this.setState('track'); }
+        // (someone right over it: it feels them on top, moving or not)
+        const p = onTop(this.state === 'track' ? 2.2 : 1.4);
+        if (p && this.cool <= 0) { this.target = p.id; this.goal = { x: p.pos.x, z: p.pos.z }; this.setState('rise'); break; }
+        if (this.state === 'burrow') {
+          if (!this.goal || this.st > 20 || this.blocked > 1.5) { for (let i = 0; i < 6; i++) { const g = this.randomGoal(10, 35); if (soft(g.x, g.z)) { this.goal = g; break; } } this.st = 0; this.blocked = 0; }
+          if (this.goal && go(this.goal.x, this.goal.z, 2.2) < 1) this.goal = null;
+        } else if (this.state === 'track') {
+          const rem = go(this.goal.x, this.goal.z, 5.2);
+          if (rem < 1) this.setState('listen');
+          if (this.st > 10 || this.blocked > 1) { this.setState('burrow'); this.goal = null; this.heardL = 0; }
+        } else { this.speedNow = 0; if (this.st > 3) { this.setState('burrow'); this.heardL = 0; } }
+        break;
+      }
+      case 'rise': {
+        // (it closes the last of the way under them, then the ground heaves, then it comes up)
+        const p = this.g.players.get(this.target);
+        if (this.st < 0.5 && p) go(p.pos.x, p.pos.z, 2.5); else this.speedNow = 0;
+        if (this.st > 0.9) {
+          this.setState('up'); this.atk = 0;
+          for (const q of this.playersIn()) {
+            const d = Math.hypot(q.pos.x - this.pos.x, q.pos.z - this.pos.z);
+            if (d < 1.7 && Math.abs(q.pos.y - this.pos.y) < 2 && !this.g.inShip(q)) { const n = Math.max(d, 0.3); this.g.hurtPlayer(q.id, 55, 'furrow', (q.pos.x - this.pos.x) / n * 5, (q.pos.z - this.pos.z) / n * 5); }
+          }
+        }
+        break;
+      }
+      case 'up': { this.speedNow = 0; if (this.st > 2.4) this.setState('sink'); break; }
+      case 'sink': { this.speedNow = 0; if (this.st > 0.8) { this.cool = 6; this.goal = null; this.heardL = 0; this.setState('burrow'); } break; }
+      default: this.setState('burrow');
+    }
+  }
   // at a noise near enough: the lunge, and the howl that brings the rest of the pack within a long way to look
   lungeAt(x, z) {
     this.lunge = { x, z }; this.setState('lunge'); this.g.emitSound('hound_roar', this.pos, { vol: 1.4 });
@@ -1958,6 +2128,14 @@ class Monster {
   }
   // whoever it reaches is shoved on ahead of it and burned; backed into a corner, swallowed
   engulf() {
+    // (the small things that can't get out of its way: a roach, a leech on the ceiling over it, taken in and gone)
+    for (const o of this.g.monsters.values()) {
+      if (o.dead || o.gone || (o.type !== 'roach' && o.type !== 'leech') || o.state === 'attached') continue;
+      if (Math.hypot(o.pos.x - this.pos.x, o.pos.z - this.pos.z) > 1.3 || o.pos.y < this.pos.y - 0.5 || o.pos.y > this.pos.y + 3.5) continue;
+      o.gone = true;
+      this.g.emitSound('slime_burn', o.pos, { vol: 0.8 }); this.g.emitSound('squelch', this.center(), { vol: 0.9 });
+      this.g.emit({ e: 'monDel', id: o.id });
+    }
     if (this.atk > 0) return;
     const f = this.forward(), sx = f.z, sz = -f.x;
     for (const p of this.playersIn()) {
@@ -1975,6 +2153,13 @@ class Monster {
     if (this.type === 'slime') { this.g.emitSound('squelch', this.center(), {}); this.stun = Math.max(this.stun, 0.8); return; }
     // (the Clown only staggers, honks, and laughs)
     if (this.type === 'clown') { this.g.emitSound('clown_honk', this.center(), { vol: 1.1, ref: 4 }); this.stun = Math.max(this.stun, 0.4); return; }
+    // (under the ground there's nothing to hit; up, a blow sends it back down, and enough of them kill it)
+    if (this.type === 'furrow') {
+      if (this.state !== 'up' && this.state !== 'rise') { this.g.emitSound('soft', this.pos, { vol: 0.8 }); return; }
+      this.hp -= dmg; this.g.emitSound('hit_flesh', this.center(), {});
+      if (this.hp <= 0) { this.setState('dead'); this.extra = -1; this.speedNow = 0; G.timers.push({ t: 6, fn: () => { if (this.g.monsters.get(this.id) === this) this.g.emit({ e: 'monDel', id: this.id }); } }); return; }
+      this.cool = 10; this.setState('sink'); return;
+    }
     if (this.type === 'mannequin' || this.type === 'executioner') { this.g.emitSound('hit_metal', this.type === 'executioner' ? this.center() : this.pos, {}); return; }
     this.hp -= dmg;
     this.g.emitSound('hit_flesh', this.center(), {});
@@ -2020,8 +2205,12 @@ class Monster {
     if (MON_FRONT[this.type]) { this.headRoom(v, dt); this.mesh.position.x += v.hx; this.mesh.position.z += v.hz; }
     if (v.lastState !== this.state) { this.onStateChange(v.lastState, this.state, localPlayer); v.lastState = this.state; v.sT = 0; } else v.sT = (v.sT || 0) + dt;
     if (this.dead) { v.deathT = (v.deathT || 0) + dt; v.tw = this.twitchK(); }
-    this['anim_' + this.type](dt, v, localPlayer);
-    if (this.dead) this.presentDeath(v, dt);
+    // (out of sight in another part of the world, or a long way off, it's posed four times a second instead of every
+    // frame: nobody can tell, and a building full of leeches and roaches costs a good deal less)
+    const far = localPlayer && !this.dead && (this.def.zone !== G.zoneOf(localPlayer) || Math.abs(this.rpos.x - R.camera.position.x) + Math.abs(this.rpos.z - R.camera.position.z) > 55);
+    v.skip = far ? (v.skip || 0) + dt : 0;
+    if (!far || v.skip >= 0.25) { this['anim_' + this.type](far ? v.skip : dt, v, localPlayer); v.skip = 0; }
+    if (this.dead && this.type !== 'furrow') this.presentDeath(v, dt);
     // footsteps, as a foot comes down (walk() says when), so the sound lands with the foot
     if (v.stepNow) {
       v.stepNow = false;
@@ -2072,6 +2261,12 @@ class Monster {
     if (this.type === 'leech' && to === 'attached') SFX.play('squelch', this.rpos, { vol: 1 });
     if (this.type === 'roach' && to === 'rush' && Math.random() < 0.6) SFX.play('roach_hiss', this.center(), { vol: 0.8 });
     if (this.type === 'slime' && to === 'hunt') SFX.play('slime_gurgle', this.center(), { vol: 1.3, ref: 5 });
+    if (this.type === 'furrow') {
+      const ln = lp ? Math.hypot(lp.pos.x - this.rpos.x, lp.pos.z - this.rpos.z) : 99;
+      if (to === 'rise') { SFX.play('furrow_rise', this.rpos, { vol: 1.2, ref: 5 }); if (ln < 6) Player.addShake(0.25); }
+      if (to === 'up') { SFX.play('furrow_bite', this.center(), { vol: 1.4, ref: 6 }); for (let i = 0; i < 6; i++) FX.foot(_sl.set(this.rpos.x + (Math.random() - 0.5) * 1.6, this.rpos.y, this.rpos.z + (Math.random() - 0.5) * 1.6), 'out', 2.2); if (ln < 8) Player.addShake(0.5); }
+      if (to === 'sink' || to === 'leave') SFX.play('furrow_churn', this.rpos, { vol: 1, ref: 4 });
+    }
     if (this.type === 'leech' && from === 'attached') SFX.play('chitter', this.rpos, { vol: 1 });
     if (this.type === 'sister' && to === 'drawn') SFX.play('sister_twitch', this.headPos(), { vol: 1.3, ref: 3 });
     if (this.type === 'bound' && to === 'spit') SFX.play('bound_retch', this.headPos(), { vol: 1.3, ref: 4 });
@@ -2109,7 +2304,7 @@ class Monster {
   // everything this one made for itself (its parts' shapes, the grey copies of its materials, the pool under it, the
   // Seep's trail), let go when the site is torn down
   dispose() {
-    this.mesh.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+    this.mesh.traverse((o) => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); });
     if (this.deadMats) for (const d of this.deadMats) d.m.dispose();
     if (this.pool) { if (this.pool.parent) this.pool.parent.remove(this.pool); this.pool.geometry.dispose(); this.pool.material.dispose(); }
     if (this.trail) for (const tp of this.trail) { if (tp.o.parent) tp.o.parent.remove(tp.o); tp.o.material.dispose(); }
@@ -2192,7 +2387,9 @@ class Monster {
   // phase goes on with the ground covered (and a little after it stops, until every foot's down). Returns the phase
   walk(v, dt, legs, R, lift, duty) {
     const s = v.speed, fx = Math.sin(this.rry), fz = Math.cos(this.rry), fac = this.g.fac, inside = this.def.zone === 'in';
-    const floor = (x, z) => (inside ? (fac && fac.floorY ? fac.floorY(x, z, this.rpos.y + 0.5) : this.rpos.y) : this.g.groundAt ? this.g.groundAt(x, z) : this.rpos.y);
+    // (a foot carried out over a wall, or past the edge of a landing, is set down level with it rather than reaching up
+    // the wall or down the well for a floor that isn't there)
+    const floor = (x, z) => { const y = inside ? (fac && fac.floorY ? fac.floorY(x, z, this.rpos.y + 0.5) : this.rpos.y) : this.g.groundAt ? this.g.groundAt(x, z) : this.rpos.y; return Math.abs(y - this.rpos.y) < 1.2 ? y : this.rpos.y; };
     const F = v.feet || (v.feet = legs.map(() => ({ down: true, x: NaN, y: 0, z: 0, lx: 0, ly: 0, lz: 0 })));
     const swinging = F.some((f) => !f.down);
     v.ph = (v.ph || 0) + dt * (s > 0.08 ? Math.PI * duty * s / R : swinging ? 6 : 0);
@@ -2216,7 +2413,7 @@ class Monster {
       const A = Math.acos(clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1)), K = Math.acos(clamp((l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2), -1, 1));
       L.a.rotation.x = Math.atan2(-dz, -dy) - kb * A; L.b.rotation.x = kb * (Math.PI - K);
       // (and the foot kept level with the floor, not tipped up or its toes dug into it with the shin)
-      L.end.rotation.x = -(L.a.rotation.x + L.b.rotation.x) * (f.down ? 1 : 0.6);
+      L.end.rotation.x = -(L.a.rotation.x + L.b.rotation.x) * (f.down ? 1 : 0.9);
     });
     return v.ph;
   }
@@ -2368,7 +2565,7 @@ class Monster {
       return;
     }
     // (jerking from one pose to the next: the legs' stride held, then snapped on)
-    const ph0 = v.ph || 0; this.walk(v, dt, [[P.ll, 0.46, 0.46, 1, 0, 0.045 * S, 1], [P.lr, 0.46, 0.46, 1, 0.5, 0.045 * S, 1]], R, 0.08, 0.6);
+    const ph0 = v.ph || 0; this.walk(v, dt, [[P.ll, 0.46, 0.46, 1, 0, 0.045 * S + 0.07, 1], [P.lr, 0.46, 0.46, 1, 0.5, 0.045 * S + 0.07, 1]], R, 0.08, 0.6);
     if (Math.floor(v.ph / 0.87) === Math.floor(ph0 / 0.87) && v.legHold) { P.ll.a.rotation.x = v.legHold[0]; P.ll.b.rotation.x = v.legHold[1]; P.lr.a.rotation.x = v.legHold[2]; P.lr.b.rotation.x = v.legHold[3]; }
     else v.legHold = [P.ll.a.rotation.x, P.ll.b.rotation.x, P.lr.a.rotation.x, P.lr.b.rotation.x];
   }
@@ -2504,7 +2701,7 @@ class Monster {
         if (att) pitch += 0.2 + 0.06 * Math.sin(t * 9 - i);
         if (falling) { yaw *= 0.3; pitch = 0.06 * Math.sin(t * 20 + i); }
         if (!moving && !att && i > 6) pitch -= 0.12 * (0.5 + 0.5 * Math.sin(t * 0.5 + this.id * 2)); // (the tail curling up)
-      } else { const f = this.deadK(); yaw = 0.08 * Math.sin(i) * f; pitch = -0.38 * f; }
+      } else { const f = this.deadK(); yaw = 0.08 * Math.sin(i) * f; pitch = -0.12 * f; }
       j.rotation.set(pitch, yaw, 0);
       P.segs[i].scale.y = 0.7 + 0.05 * Math.sin(t * 2.6 - i * 0.5) + (att ? 0.06 * Math.sin(t * 12 - i) : 0);
     }
@@ -2558,7 +2755,7 @@ class Monster {
     // folded down under a low ceiling or through a doorway (upright it stands near 3 m; a doorway is 2.4)
     const duck = this.stoop(v, dt, 3.15, 1.1); if (duck > 0.005) this.bow(duck / S, P.hips, P.torso, P.neck, 2.1, [], 0.72);
     if (this.dead) return;
-    this.walk(v, dt, [[P.ll, 0.72, 0.72, 1, 0, 0.14 * S, 1], [P.lr, 0.72, 0.72, 1, 0.5, 0.14 * S, 1]], R, s < 1.8 ? 0.32 : 0.2, 0.6);
+    this.walk(v, dt, [[P.ll, 0.72, 0.72, 1, 0, 0.14 * S + 0.1, 1], [P.lr, 0.72, 0.72, 1, 0.5, 0.14 * S + 0.1, 1]], R, s < 1.8 ? 0.32 : 0.2, 0.6);
     for (const L of [P.ll, P.lr]) L.flap.rotation.x = Math.max(0, -L.end.rotation.x) * 0.8;
   }
   anim_slime(dt, v, lp) {
@@ -2651,6 +2848,26 @@ class Monster {
       else if (moving) SFX.play('slime_slosh', this.center(), { vol: 1, ref: 4 });
       else if (ln < 18 && Math.random() < 0.35) SFX.play('slime_gurgle', this.center(), { vol: 0.8, ref: 4 });
     }
+  }
+  anim_furrow(dt, v) {
+    const P = this.P, t = v.t, k = clamp(v.speed / 5, 0, 1), st = this.state, sT = v.sT || 0;
+    const under = st === 'burrow' || st === 'track' || st === 'listen' || st === 'leave';
+    // the ridge it pushes up: higher and longer the faster it goes, swelling and shaking when it's right under someone
+    const shake = st === 'rise' ? 0.04 + 0.05 * sT : 0;
+    const sy = this.dead ? 0.15 : st === 'leave' ? Math.max(0.02, 0.3 - sT * 0.15) : under ? 0.3 + 0.45 * k : st === 'rise' ? 0.6 + 0.6 * Math.min(1, sT) : 0.25;
+    P.mound.scale.set(damp(P.mound.scale.x, 1 + 0.25 * k + (st === 'rise' ? 0.3 : 0), 6, dt), damp(P.mound.scale.y, sy, 8, dt), damp(P.mound.scale.z, 1 + 0.6 * k, 6, dt));
+    P.mound.position.set(Math.sin(t * 43) * shake, 0, Math.cos(t * 37) * shake);
+    for (let i = 0; i < P.clods.length; i++) P.clods[i].position.y = 0.05 + (st === 'rise' ? Math.abs(Math.sin(t * 17 + i * 1.7)) * 0.12 * Math.min(1, sT * 2) : under ? Math.abs(Math.sin(t * 5 + i)) * 0.06 * k : 0);
+    // the jaws: down under it, then up out of the ground, opening wide and snapping shut on where you were
+    const y = this.dead ? -0.5 : st === 'up' ? 0.45 : st === 'rise' ? -1.1 + 0.4 * Math.min(1, sT / 0.9) : -1.8;
+    P.maw.position.y = damp(P.maw.position.y, y + (st === 'rise' ? Math.sin(t * 40) * 0.03 : 0), st === 'up' ? 22 : 7, dt);
+    const open = this.dead ? 1.5 : st === 'up' ? (sT < 0.18 ? 1.25 : sT < 0.3 ? 0.1 : 0.45 + 0.12 * Math.sin(t * 3)) : st === 'sink' ? 0.1 : 0;
+    for (const L of P.petals) L.rotation.x = damp(L.rotation.x, open, st === 'up' && sT < 0.4 ? 30 : 8, dt);
+    P.maw.rotation.y += dt * (st === 'up' ? 0.4 : 0);
+    // the dust and clods off it as it goes, and the grinding of the earth
+    const me = G.me(), ln = me ? Math.hypot(me.pos.x - this.rpos.x, me.pos.z - this.rpos.z) : 99;
+    if (under && k > 0.15 && ln < 40 && (v.dirtT = (v.dirtT || 0) - dt) <= 0) { v.dirtT = 0.14 - 0.06 * k; const a = this.rry; FX.foot(_sl.set(this.rpos.x + Math.sin(a) * 0.9, this.rpos.y, this.rpos.z + Math.cos(a) * 0.9), 'out', 0.5 + 0.7 * k); }
+    if (under && k > 0.15 && ln < 45 && (v.churnT = (v.churnT || 0) - dt) <= 0) { v.churnT = 0.75 + Math.random() * 0.3; SFX.play('furrow_churn', this.rpos.clone(), { vol: 0.5 + 0.5 * k, ref: 4 }); }
   }
   anim_hound(dt, v) {
     const P = this.P, t = v.t, s = v.speed;

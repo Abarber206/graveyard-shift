@@ -226,6 +226,9 @@ const SITE_LOOT = {
 };
 // how many real seconds a minute of the site's day takes (8 AM to midnight: a little over half an hour)
 const SEC_PER_MIN = 2;
+// where each creature comes from (by the kind of room; see hostSpawnInterior) and what counts as already being on someone
+const SPAWN_HOME = { crawler: ['machine', 'boiler', 'storage'], roach: ['storage', 'boiler', 'machine', 'lockers'], sister: ['morgue', 'lab', 'lockers', 'office'], mannequin: ['storage', 'morgue', 'lockers', 'office'], leech: ['boiler', 'machine', 'storage'] };
+const HUNTING = new Set(['charge', 'chase', 'hunt', 'drawn', 'drag']);
 const SELL_RATE = [1.0, 0.85, 0.7, 0.5];
 const PROTO = 22;
 // the ship's flights between orbit and the ground (seconds, metres)
@@ -250,7 +253,7 @@ const _shQ = new THREE.Quaternion(), _rq2b = new THREE.Quaternion(), _lampP = ne
 const _orange = new THREE.Color(), _ahead = new THREE.Vector3(), _air = new THREE.Color(), _smokeCol = new THREE.Color(), _peekV = new THREE.Vector3(), _noGlow = new THREE.Color(0, 0, 0), _eyeAt = new THREE.Vector3();
 // a hyperjump to another world: the drive winds up, punches through, drops out, brakes into orbit
 const JUMP = { punch: 2.2, drop: 6.4, end: 17.4 };
-const DEATH_TEXT = { water: 'Drowned', clown: 'Taken', crawler: 'Mauled', pale: 'Neck snapped', mannequin: 'Caught', leech: 'Suffocated', roach: 'Eaten alive', hound: 'Eaten', slime: 'Swallowed', left: 'Left behind', friend: 'Friendly fire', blast: 'Blown apart', meteor: 'Struck by a meteor', lightning: 'Struck by lightning', impact: 'Still on the surface at impact', sister: 'Cut open', bound: 'Dissolved', executioner: 'Executed', unknown: 'Unknown' };
+const DEATH_TEXT = { water: 'Drowned', clown: 'Taken', crawler: 'Mauled', pale: 'Neck snapped', mannequin: 'Caught', leech: 'Suffocated', roach: 'Eaten alive', hound: 'Eaten', furrow: 'Pulled under', slime: 'Swallowed', left: 'Left behind', friend: 'Friendly fire', blast: 'Blown apart', meteor: 'Struck by a meteor', lightning: 'Struck by lightning', impact: 'Still on the surface at impact', sister: 'Cut open', bound: 'Dissolved', executioner: 'Executed', unknown: 'Unknown' };
 
 const G = {
   mode: 'menu', isHost: true, online: false, localId: 0, saveKey: null,
@@ -706,6 +709,7 @@ const G = {
       // (the craters today's meteors left)
       for (const m of s.round.strikes || []) G.ext.addCrater(m.x, m.z, m.r, m.d, true);
       if (s.round.coreTaken) G.startEmergency(true);
+      else if (s.round.power === false) G.startEmergency(true, true);
       s.doors.forEach((o, i) => { const d = G.fac.doors[i]; if (!d) return; if (o === 2) { G.fac.breakDoor(d); return; } d.open = !!o; d.dir = o === 3 ? -1 : 1; d.anim = o ? 1 : 0; G.fac.applyDoor(d); });
       (s.boxes || []).forEach((o, i) => { const c = G.fac.containers[i]; if (!c) return; c.open = !!o; c.anim = o ? 1 : 0; c.mesh.rotation.y = c.closedRy + c.swing * c.anim; });
       (s.blasts || []).forEach((o, i) => { const d = G.fac.blasts[i]; if (!d) return; d.open = !!o; d.anim = o ? 1 : 0; G.fac.applyBlast(d); });
@@ -1118,9 +1122,11 @@ const G = {
       G.round.power = e.on; if (e.perm) G.round.coreTaken = true;
       const me = G.me();
       if (me && G.zoneOf(me) === 'in') SFX.play(e.on ? 'power_up' : 'power_down', null, { vol: 1 });
+      // (the power back after a blackout: the red fittings go out and every lamp is as it was)
+      if (e.on) G.endEmergency();
       if (G.fac) for (const l of G.fac.lamps) if (l.state !== 'emergency') G.fac.setLampVisual(l, e.on && l.state !== 'off' ? 1 : 0.04);
-      // (the core pulled: the dark, then the emergency circuit, and its alarm)
-      if (e.perm) G.startEmergency(false);
+      // (the core pulled, or a blackout: the dark, then the emergency circuit's red lamps)
+      if (!e.on) G.startEmergency(false, !e.perm);
     },
     toast(e) { HUD.toast(e.text, 2.5); },
     jumpLever() { G.ship.pullJump(); SFX.play('lever', G.ship.jumpPos.clone(), { vol: 1 }); },
@@ -1903,32 +1909,41 @@ const G = {
       const apex = roster.find((t) => ![...G.monsters.values()].some((m) => !m.dead && m.type === t)) || roster[0];
       G.hostSpawnInterior(apex, true);
     } });
-    // and sometimes the alarm brings up something worse, from as far down as the building goes (the more dangerous
+    // and sometimes the dark brings up something worse, from as far down as the building goes (the more dangerous
     // the site, the likelier)
     if (Math.random() < Math.min(0.9, 0.35 + SITES[G.round.site].power * 0.05)) G.timers.push({ t: 20 + Math.random() * 15, fn: () => { if (G.mode === 'site' && ![...G.monsters.values()].some((m) => m.type === 'executioner')) G.hostSpawnInterior('executioner', true, 28); } });
   },
   // The core pulled: every light in the place dies, the emergency circuit's too, and there's nothing but your
   // flashlight. A few seconds on, its main breaker slams home somewhere below and the red lamps come on a fitting at a
   // time, outward from the core room, each with its own clunk: most of the ones that light are failing, a few burn
-  // steady, and many never come on at all (some try, once). Then the old alarm on the circuit starts up and doesn't
-  // stop. (Worked out from the round's seed, so every crewmate sees the same lamps lit; instant: someone joining after
-  // it happened just finds it so.)
-  startEmergency(instant) {
-    const fac = G.fac; if (!fac || fac.emerg) return;
-    const rr = new RNG((G.round.seed * 7 + 31337) >>> 0), core = fac.rooms.find((r) => r.type === 'core');
+  // steady, and many never come on at all (some try, once). No siren: just the dark and the red.
+  // A blackout (temp) brings on the same circuit, but only until the power comes back (endEmergency): nearly every
+  // fitting that lights is failing and flickers. (Worked out from the round's seed, so every crewmate sees the same
+  // lamps lit; instant: someone joining after it happened just finds it so.)
+  startEmergency(instant, temp) {
+    const fac = G.fac; if (!fac) return;
+    if (fac.emerg) { if (temp || !fac.emerg.temp) return; G.endEmergency(); }
+    const rr = new RNG((G.round.seed * 7 + (temp ? 4242 : 31337)) >>> 0), core = fac.rooms.find((r) => r.type === 'core');
     const cl = core ? fac.lamps.filter((l) => l.i >= core.i && l.i < core.i + core.w && l.j >= core.j && l.j < core.j + core.h) : [];
     const c = cl[0] || fac.lamps[0] || { x: 0, y: 0, z: 0 }, reds = [0xff2a14, 0xff3b1e, 0xe8200f, 0xff4a22, 0xd81c10];
-    const E = fac.emerg = { t: instant ? 60 : 0, main: instant, next: 0, horns: [] };
+    const E = fac.emerg = { t: instant ? 60 : 0, main: instant, temp: !!temp };
     for (const l of fac.lamps) {
       const d = Math.hypot(l.x - c.x, l.z - c.z) + Math.abs(l.y - c.y) * 3, x = rr.next();
-      const kind = x < 0.42 ? (rr.chance(0.35) ? 'try' : null) : rr.chance(0.72) ? 'bad' : 'ok';
-      l.em = { at: 3.4 + d * 0.05 + rr.range(0, 0.9), kind, col: rr.pick(reds), dur: rr.range(0.08, 0.35) };
+      const kind = x < (temp ? 0.3 : 0.42) ? (rr.chance(0.35) ? 'try' : null) : rr.chance(temp ? 0.85 : 0.72) ? 'bad' : 'ok';
+      l.em = { at: 3.4 + d * 0.05 + rr.range(0, 0.9), kind, col: rr.pick(reds), dur: rr.range(0.08, 0.35), prev: { state: l.state, color: l.color, power: l.power, bad: l.bad } };
       l.state = 'off'; fac.setLampVisual(l, 0.02);
     }
-    // (the alarm's horns: a few of the fittings that light, spread through the building)
-    for (const l of fac.lamps) if ((l.em.kind === 'ok' || l.em.kind === 'bad') && E.horns.every((h) => Math.hypot(h.x - l.x, h.z - l.z) + Math.abs(h.y - l.y) * 4 > 26)) E.horns.push({ x: l.x, y: l.y, z: l.z });
-    if (!E.horns.length) E.horns.push({ x: c.x, y: c.y, z: c.z });
     if (instant) G.stepEmergency(0);
+  },
+  // the power back on after a blackout: every lamp as it was before it went
+  endEmergency() {
+    const fac = G.fac, E = fac && fac.emerg; if (!E || !E.temp) return;
+    for (const l of fac.lamps) {
+      const p = l.em && l.em.prev; if (!p) continue;
+      Object.assign(l, p); l.em = null;
+      fac.setLampVisual(l, l.state === 'off' ? 0.04 : 1);
+    }
+    fac.emerg = null;
   },
   stepEmergency(dt) {
     const fac = G.fac, E = fac && fac.emerg; if (!E) return;
@@ -1946,18 +1961,6 @@ const G = {
       }
       if (m.kind !== 'try') m.done = true;
       else if (E.t >= m.at + m.dur) { l.state = 'off'; fac.setLampVisual(l, 0.02); m.done = true; }
-    }
-    // the alarm, from whichever horn is nearest (through the walls, muffled, if it's round a corner); now and then it
-    // drops out altogether for a moment, then catches again
-    if (E.t > 3.8 && inside && G.mode === 'site') {
-      E.next -= dt;
-      if (E.next <= 0) {
-        let h = E.horns[0], hd = 1e18;
-        for (const o of E.horns) { const d = (o.x - cam.x) ** 2 + ((o.y - cam.y) * 3) ** 2 + (o.z - cam.z) ** 2; if (d < hd) { hd = d; h = o; } }
-        const gap = Math.random() < 0.12;
-        E.next = 2.0 + Math.random() * 0.5 + (gap ? 0.8 + Math.random() * 2 : 0);
-        if (!gap) SFX.play('em_alarm', new THREE.Vector3(h.x, h.y, h.z), { vol: 1.5, ref: 10, roll: 0.6, rev: 0.9 });
-      }
     }
   },
   hostLand() {
@@ -2047,7 +2050,7 @@ const G = {
     }
     return out;
   },
-  hostSpawnInterior(type, force, minDist = 16) {
+  hostSpawnInterior(type, force, minDist = 16, ahead = false) {
     const site = SITES[G.round.site], fac = G.fac;
     if (!type) {
       const counts = {}; let power = 0, n = 0;
@@ -2074,6 +2077,17 @@ const G = {
     }
     const players = G.alivePlayers().filter((p) => p.zone === 'in');
     const far = (x, z) => players.every((p) => Math.hypot(p.pos.x - x, p.pos.z - z) > minDist);
+    // (ahead: within a long walk of someone, on their floor or below it, not anywhere in the building)
+    const lvOf = (p) => fac.levelAt(p.pos.x, p.pos.z, p.pos.y);
+    const reach = (x, z, lv) => !ahead || !players.length || players.some((p) => Math.hypot(p.pos.x - x, p.pos.z - z) < 50 && lv >= lvOf(p));
+    // each comes from somewhere that suits it: Crawlers and roaches out of the vents in the machinery, boiler rooms and
+    // stores; the Sisters from the wards and the morgue; the Pale from wherever's darkest; a Mannequin stands among the
+    // junk of a store, a morgue or the lockers, as if it had always been there; the Seep pools in the lowest corridors
+    const power = !G.round || G.round.power;
+    const roomOf = (id) => fac.rooms[id];
+    const roomAt = (i, j) => fac.rooms.find((q) => i >= q.i && i < q.i + q.w && j >= q.j && j < q.j + q.h);
+    const home = SPAWN_HOME[type];
+    const suits = (room, x, z) => type === 'pale' ? fac.nearestLampDist(x, z, power) > 7 : !!(home && room && home.includes(room.type));
     // where: out of a vent for most things; a mannequin only somewhere in the lower half of the building; the Seep out
     // in a corridor (it's far too big for a vent)
     // (the Executioner, up from below: from the bottom floor, and far too big for a vent)
@@ -2081,10 +2095,23 @@ const G = {
     if (type === 'clown') { G.round.clownN = 1; minDist = Math.max(minDist, 40); }
     if (type === 'mannequin' && fac.levels < 2) return;
     // (the leeches mostly down in the lower half, where the infestation's got hold)
-    let minLv = type === 'executioner' ? fac.levels - 1 : type === 'mannequin' || type === 'clown' || (type === 'leech' && R0.chance(0.7)) ? Math.max(1, Math.floor(fac.levels / 2)) : 0;
+    let minLv = type === 'executioner' ? fac.levels - 1 : type === 'slime' ? Math.max(0, fac.levels - 2) : type === 'mannequin' || type === 'clown' || (type === 'leech' && R0.chance(0.7)) ? Math.max(1, Math.floor(fac.levels / 2)) : 0;
     let spot = null;
-    const vents = wide ? [] : R0.shuffle(fac.vents.slice());
-    for (const v of vents) if (far(v.x, v.z) && fac.levelAt(v.x, v.z, v.y) >= minLv) { spot = { x: v.x + v.nx * 1.2, z: v.z + v.nz * 1.2, vent: v }; break; }
+    // (a Mannequin doesn't come out of a vent: it's found standing in a room)
+    const vents = wide || type === 'mannequin' ? [] : R0.shuffle(fac.vents.slice());
+    // (most times the vents that suit it first, then the rest: a vent anywhere rather than none; and not always, so a
+    // plant with only the one vent that suits it doesn't send everything out of it)
+    if (R0.chance(0.7)) { const pref = new Map(vents.map((v) => [v, suits(roomOf(v.room), v.x, v.z) ? 1 : 0])); vents.sort((a, b) => pref.get(b) - pref.get(a)); }
+    for (const pass of [true, false]) {
+      for (const v of vents) { const lv = fac.levelAt(v.x, v.z, v.y); if (far(v.x, v.z) && lv >= minLv && (!pass || reach(v.x, v.z, lv))) { spot = { x: v.x + v.nx * 1.2, z: v.z + v.nz * 1.2, vent: v }; break; } }
+      // (no vent for it: a tile that suits it, then any tile; ahead of the crew if it can be)
+      if (!vents.length) for (const fit of [true, false]) {
+        if (spot) break;
+        const p = fac.randomWalkable(R0, (q) => { const lv = fac.lvl[fac.idx(q.i, q.j)]; return far(q.x, q.z) && lv >= minLv && (!pass || reach(q.x, q.z, lv)) && (!wide || fac.grid[fac.idx(q.i, q.j)] === 1) && (!fit || !home && type !== 'pale' || suits(roomAt(q.i, q.j), q.x, q.z)); }, minLv ? { lv: minLv } : null);
+        if (p) spot = { x: p.x, z: p.z };
+      }
+      if (spot) break;
+    }
     // (nowhere down there far enough from everyone: anywhere below the ground floor will do)
     for (let tries = 0; !spot && tries < 2; tries++, minLv = Math.min(minLv, 1)) {
       const p = fac.randomWalkable(R0, (q) => far(q.x, q.z) && fac.lvl[fac.idx(q.i, q.j)] >= minLv && (!wide || fac.grid[fac.idx(q.i, q.j)] === 1), minLv ? { lv: minLv } : null);
@@ -2116,6 +2143,15 @@ const G = {
     const n = G.fac.nest, r = G.round; if (!n || n.dead || r.nestFlood || !(r.nestPool > 0)) return;
     r.nestFlood = { t: 0.6, pid: p.id };
     G.emitSound('slime_slosh', new THREE.Vector3(n.x, n.Y + n.h - 0.5, n.z), { vol: 1.5, ref: 6 });
+  },
+  hostSpawnFurrow() {
+    const outside = G.alivePlayers().filter((p) => p.zone === 'out');
+    for (let t = 0; t < 30; t++) {
+      const a = Math.random() * TAU, d = 50 + Math.random() * 90, x = Math.cos(a) * d, z = Math.sin(a) * d;
+      if (outside.some((p) => Math.hypot(p.pos.x - x, p.pos.z - z) < 45) || (G.ext && G.ext.paved(x, z))) continue;
+      G.emit({ e: 'monSpawn', id: G.nextMonId++, type: 'furrow', x, y: G.groundAt(x, z), z });
+      return;
+    }
   },
   hostSpawnHound() {
     const outside = G.alivePlayers().filter((p) => p.zone === 'out');
@@ -2481,9 +2517,29 @@ const G = {
       // every person dead: the autopilot brings the ship home, as soon as any bots still standing are back aboard
       const alive = G.alivePlayers();
       if (!alive.some((p) => !p.bot) && alive.every((p) => G.inShip(p))) { r.allDeadT += dt; if (r.allDeadT > 4) { G.hostDepart('dead'); return; } }
-      // spawns
+      // spawns. The pace builds through the day: about one try every eighty seconds in the morning, every forty by the
+      // evening. While something is already on one of you, the next waits; and when it's been quiet too long for
+      // whoever's inside (nothing within twenty metres of any of you for a couple of minutes), the next comes sooner,
+      // somewhere ahead of you in the building rather than anywhere at all
+      const inside = alive.filter((p) => p.zone === 'in');
+      let busy = false, near = false;
+      for (const m of G.monsters.values()) {
+        if (m.dead || m.def.zone !== 'in') continue;
+        if (HUNTING.has(m.state)) busy = true;
+        if (inside.some((p) => Math.hypot(p.pos.x - m.pos.x, p.pos.z - m.pos.z) < 20 && Math.abs(p.pos.y - m.pos.y) < 3)) near = true;
+      }
+      r.quietT = near || !inside.length ? 0 : (r.quietT || 0) + dt;
       r.spawnT -= dt;
-      if (r.spawnT <= 0) { r.spawnT = (55 + Math.random() * 50) * (1 - clamp((r.time - 480) / 960, 0, 1) * 0.35); G.hostSpawnInterior(null, false); }
+      if (r.quietT > 120 && r.spawnT > 4) r.spawnT = 4;
+      if (r.spawnT <= 0) {
+        if (busy) r.spawnT = 12;
+        else {
+          const k = clamp((r.time - 480) / 900, 0, 1);
+          r.spawnT = (80 - 38 * k) * (0.75 + Math.random() * 0.5);
+          G.hostSpawnInterior(null, false, 16, r.quietT > 120);
+          r.quietT = 0;
+        }
+      }
       // a nest: its brood (nestPool, still inside it) pour out of its crown when anyone comes into its room or near it in
       // sight of it, one after another; left alone, it breeds them back up
       const nest = G.fac.nest;
@@ -2512,6 +2568,16 @@ const G = {
         r.houndT -= dt;
         const hounds = [...G.monsters.values()].filter((m) => m.type === 'hound' && !m.dead).length;
         if (r.houndT <= 0) { r.houndT = r.time < 20 * 60 ? 15 + Math.random() * 15 : 40 + Math.random() * 45; if (hounds < site.hounds + (r.time > 22 * 60 && !site.bonus ? 1 : 0)) G.hostSpawnHound(); }
+      }
+      // the Furrow: by day, something under the ground outside (one, two on the worse sites), from nine till the
+      // hounds come out; another a while after one's gone
+      if (!site.giant && r.time >= 9 * 60 && r.time < 18.5 * 60) {
+        r.furrowT = (r.furrowT ?? 20) - dt;
+        if (r.furrowT <= 0) {
+          r.furrowT = 60 + Math.random() * 90;
+          const n = [...G.monsters.values()].filter((m) => m.type === 'furrow' && !m.dead).length;
+          if (n < (site.power >= 7 ? 2 : 1)) G.hostSpawnFurrow();
+        }
       }
       // blackouts
       if (!r.coreTaken) {

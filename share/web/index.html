@@ -14453,6 +14453,8 @@ const MON_DEFS = {
   // (like the Seep: what it steers by is a small core; its body is a box as wide as a corridor, see Monster.push)
   clown: { name: 'The Clown', hp: 9999, zone: 'in', power: 4, radius: 0.55, height: 2.9, radio: true },
 };
+// (what the small ones keep out of the way of; see Monster.keepClear)
+const BIG = new Set(['slime', 'executioner', 'clown']);
 const BESTIARY = {
   clown: 'Too big for the building. It walks the lower floors bent double under the ceiling, a shoulder to each wall, and there is no getting past it in a corridor. It has to fold itself through every doorway, slowly. It is slower than you are, and it does not need to be fast: it hears you through the floors, it knows the short way round, and it gets to the corridor you need before you do. Listen for the shoes, the giggle, the music box. In a room you can get round it. Do not let it walk you into a room with one door.',
   crawler: 'Low, eyeless, mostly mouth. It feels movement and hears footsteps: keep still and it may pass you by. Once it notices you it screams, and others come. It charges in a straight line at where you are going and is terrible at corners. It cannot stop quickly. Four solid hits will put it down. It cannot work a door: shut one behind you and it stays shut. Slam one in its face and it hits it full tilt and is left reeling.',
@@ -15364,6 +15366,7 @@ class Monster {
       case 'roam': case 'search': case 'investigate': {
         const p = feel();
         if (p) { this.spotted(p); break; }
+        if (this.keepClear(dt)) break;
         const h = Brain.hear(this, this.cfg.ear, this.cfg.K);
         if (h && (this.state !== 'investigate' || h.loud > (this.heardL || 0) + 0.1 || this.st > 3)) {
           this.setState('investigate'); this.goal = { x: h.x, z: h.z, y: h.y }; this.heardL = h.loud; this.flank = null;
@@ -15459,6 +15462,7 @@ class Monster {
         else if (hp && hp.id === this.target) { this.lastKnown = { x: h.x, z: h.z, y: h.y }; this.lastSeenT = Math.min(this.lastSeenT, 1); }
       }
     }
+    if ((this.state === 'roam' || this.state === 'freeze') && this.keepClear(dt)) return;
     switch (this.state) {
       case 'roam': {
         if (this.st > (this.dash || 1.2)) { this.setState('freeze'); this.dash = 0.4 + Math.random() * 1.8; if (Math.random() < 0.5) this.goal = null; break; }
@@ -15513,6 +15517,23 @@ class Monster {
     this.target = p.id; this.extra = p.id; this.setState('spot'); this.plan = null; this.flank = null;
     this.lastKnown = { x: p.pos.x, z: p.pos.z, y: p.pos.y };
     Brain.call(this, 25, (o) => { if (o.state === 'roam' || o.state === 'search' || o.state === 'investigate') o.flankTo(p, this); });
+    // (and the screech carries: whatever else is prowling the floors near enough to hear it comes to see what it's found)
+    this.g.addNoise(this.center(), 30, 'in', p.id, 'cry', this.id);
+  }
+  // Something far bigger close by on its floor (the Seep, the Executioner, the Clown): the small ones keep out of its
+  // way. Looked for twice a second; true when it's sent this one off
+  keepClear(dt) {
+    if ((this.clearT = (this.clearT || 0) - dt) > 0) return false;
+    this.clearT = 0.5;
+    const fac = this.g.fac;
+    for (const o of this.g.monsters.values()) {
+      if (o.dead || !BIG.has(o.type) || Math.abs(o.pos.y - this.pos.y) > 2.5) continue;
+      if (Math.hypot(o.pos.x - this.pos.x, o.pos.z - this.pos.z) > 7 || !fac.los(this.pos.x, this.pos.z, o.pos.x, o.pos.z)) continue;
+      if (this.type === 'roach') { this.scatter(o); return true; }
+      const W = fac.W, g = this.randomGoal(6, 16, null, (k) => { const i = k % W, dx = fac.cx(i) - o.pos.x, dz = fac.cz((k - i) / W) - o.pos.z; return 0.05 + dx * dx + dz * dz; });
+      if (g) { this.setState('roam'); this.goal = g; this.st = 0; return true; }
+    }
+    return false;
   }
   // called in on p by another: it makes for whichever way into where p is lies furthest from the one that called it
   flankTo(p, lead) {
@@ -16415,6 +16436,14 @@ class Monster {
   }
   // whoever it reaches is shoved on ahead of it and burned; backed into a corner, swallowed
   engulf() {
+    // (the small things that can't get out of its way: a roach, a leech on the ceiling over it, taken in and gone)
+    for (const o of this.g.monsters.values()) {
+      if (o.dead || o.gone || (o.type !== 'roach' && o.type !== 'leech') || o.state === 'attached') continue;
+      if (Math.hypot(o.pos.x - this.pos.x, o.pos.z - this.pos.z) > 1.3 || o.pos.y < this.pos.y - 0.5 || o.pos.y > this.pos.y + 3.5) continue;
+      o.gone = true;
+      this.g.emitSound('slime_burn', o.pos, { vol: 0.8 }); this.g.emitSound('squelch', this.center(), { vol: 0.9 });
+      this.g.emit({ e: 'monDel', id: o.id });
+    }
     if (this.atk > 0) return;
     const f = this.forward(), sx = f.z, sz = -f.x;
     for (const p of this.playersIn()) {

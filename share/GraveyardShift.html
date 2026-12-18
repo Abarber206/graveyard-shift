@@ -158,6 +158,8 @@ canvas#view { position: fixed; inset: 0; width: 100vw; height: 100vh; height: va
 #bars i { position: fixed; left: 0; right: 0; height: 0; background: #000; transition: height .9s ease; z-index: 5; }
 #bars i:first-child { top: 0; } #bars i:last-child { bottom: calc(100% - var(--app-h, 100%)); }
 #bars.on i { height: 11vh; }
+/* (dead and watching the others: your own hands, pockets and crosshair are gone, and nothing sits over the words) */
+#hud.spec #crosshair, #hud.spec #hold, #hud.spec #slots, #hud.spec #stamina, #hud.spec #weight, #hud.spec #prompt, #hud.spec #iteminfo, #hud.spec #tracker { display: none; }
 #hud.cine #crosshair, #hud.cine #hold, #hud.cine #slots, #hud.cine #stamina, #hud.cine #weight, #hud.cine #prompt, #hud.cine #iteminfo, #hud.cine #visor, #hud.cine #tracker { opacity: 0; transition: opacity .4s; }
 #voiceind { position: absolute; left: 30px; bottom: 110px; font-size: 18px; color: #b6ffb0; }
 /* driving the rover: you're looking down its camera (scanlines, the corners of the frame, its readout) */
@@ -322,7 +324,7 @@ body.touch #voiceind { bottom: auto; top: calc(60px + env(safe-area-inset-top));
   .slot { width: 52px; height: 52px; font-size: 12px; line-height: 11px; }
   .slot svg { width: 28px; height: 28px; } .slot .nm { font-size: 10px; bottom: 5px; } .slot .num { font-size: 11px; }
   #slots { bottom: 10px; gap: 6px; }
-  #stamina { bottom: 70px; } #iteminfo { bottom: 68px; font-size: 17px; } #weight { bottom: 0; font-size: 12px; }
+  #stamina { bottom: 70px; } #iteminfo { bottom: 68px; font-size: 17px; } /* (beside the pockets, on the empty side, not under them or over what you hold) */ #weight { bottom: 28px; left: calc(50% - 150px); transform: translateX(-100%); font-size: 12px; white-space: nowrap; }
   #prompt { font-size: 19px; top: calc(50% + 24px); } #prompt .key { line-height: 16px; }
   #noticetitle { font-size: 34px; letter-spacing: 4px; } #noticesub { font-size: 17px; }
   #toast { top: 46px; font-size: 18px; }
@@ -4539,7 +4541,8 @@ const HOLD = {
   engine: { p: [0, -0.82, -0.85], r: [0.15, 0, 0] },
   register: { p: [0, -0.74, -0.8], r: [0.15, 0, 0] },
   jar: { p: [0, -0.8, -0.8], r: [0, 0, 0] },
-  core: { p: [0, -1.1, -0.85], r: [0, 0, 0] },
+  // (hugged low in front of you, its lid and the top of its glow just showing over the pockets)
+  core: { p: [0, -1.0, -0.86], r: [0.05, 0, 0] },
   goldbar: { p: [0.22, -0.3, -0.5], r: [0, 0.3, 0] },
   typewriter: { p: [0.16, -0.4, -0.6], r: [0.1, -0.2, 0] },
   radio: { p: [0.18, -0.42, -0.6], r: [0.05, -0.25, 0] },
@@ -4550,6 +4553,17 @@ const HOLD = {
   extinguisher: { p: [0.24, -0.5, -0.55], r: [0, 0, 0] },
   lantern: { p: [0.2, -0.33, -0.5], r: [0.15, 0, 0] },
   candelabra: { p: [0.22, -0.5, -0.6], r: [0, 0, 0] },
+  // small flat things are tipped up to the eye to be looked at (held flat at the default they showed only an edge, or
+  // slid out of view under the bottom of the screen): the watch's face, the board's chips, the top note of the wad
+  watch: { p: [0.15, -0.19, -0.4], r: [1.05, 0.2, 0] },
+  circuit: { p: [0.17, -0.23, -0.48], r: [1.0, 0.25, 0] },
+  cash: { p: [0.17, -0.22, -0.45], r: [0.85, 0.3, 0] },
+  mask: { p: [0.2, -0.24, -0.56], r: [1.0, 0.3, 0] },
+  gear: { p: [0.24, -0.3, -0.6], r: [0.9, 0.2, 0] },
+  bolt: { p: [0.22, -0.27, -0.52], r: [0.2, 0.5, 0] },
+  // (and the faces turned round to look back at you, not away up the corridor)
+  doll: { p: [0.21, -0.25, -0.55], r: [0.05, 1.9, 0] },
+  skull: { p: [0.2, -0.25, -0.5], r: [0.15, 2.7, 0] },
   // snacks are held in a fist closed round the lower part (grip: where the fist sits, from the item's origin; gr: how
   // the forearm comes in, from below and to the right so it never hides what's in the hand)
   cola: { p: [0.17, -0.2, -0.5], r: [0.12, 0.6, 0], grip: [0.01, 0.03, 0.008], gr: [1.0, 0.5, 0], fist: true },
@@ -20082,10 +20096,10 @@ const HUD = (() => {
     },
     spectate(p) {
       const e = $('spectate');
-      e.classList.add('on');
+      e.classList.add('on'); $('hud').classList.add('spec');
       e.innerHTML = p ? `SPECTATING <span style="color:var(--amber-hi)">${esc(p.name.toUpperCase())}</span><br><span style="font-size:18px;opacity:.6">[CLICK] NEXT CREWMATE</span>` : '<span style="color:var(--red)">ALL CREW LOST</span>';
     },
-    hideSpectate() { $('spectate').classList.remove('on'); },
+    hideSpectate() { $('spectate').classList.remove('on'); $('hud').classList.remove('spec'); },
     // a cinematic: bars close in top and bottom, the play HUD fades out of the way
     letterbox(on) { $('bars').classList.toggle('on', on); $('hud').classList.toggle('cine', on); },
     struggle(on) { $('struggle').classList.toggle('on', on); $('struggle').innerHTML = on ? 'SOMETHING IS ON YOUR HEAD<br><span style="font-size:22px">MASH [E] TO TEAR IT OFF</span>' : ''; },
@@ -20212,7 +20226,8 @@ const Player = (() => {
   const DOOR_HOLD = 0.5; let holdT = 0, holdOn = null;
   let onGround = true, crouch = false, crouchT = 0, stamina = 1, exhausted = false, bob = 0, stepAcc = 0, shake = 0, roll = 0, prevWade = 0;
   const SWING = 0.6; // how long a shovel swing takes, back to the shoulder (the hit goes out 0.16 s in)
-  let swingT = 0, swungHard = false, swingCd = 0, scanCd = 0, useCd = 0, airT = 0, pantT = 0, fovKick = 0, keyed = false, eatT = 0, unwrapT = 0;
+  const USE = 0.6, THROW = 0.45; // ringing / sounding a noisy thing; drawing back and throwing (it leaves the hand 60% through)
+  let swingT = 0, swungHard = false, swingCd = 0, scanCd = 0, useCd = 0, airT = 0, pantT = 0, fovKick = 0, keyed = false, eatT = 0, unwrapT = 0, useT = 0, throwT = 0;
   let target = null;
   // a ship seat (index into G.ship.seats) while sitting in it, and how far into the sitting-down move the view is
   let seat = null, sitT = 0;
@@ -20357,6 +20372,22 @@ const Player = (() => {
       vm.holder.rotation.set(0.25 * e + j, j * 1.5, -j);
       vm.holder.position.set(-0.08 * e, 0.06 * e + j * 0.3, 0.1 * e);
     }
+    // using something that makes a noise: the bell is rung hard side to side, the camera comes up to the eye for its flash,
+    // the extinguisher bucks in the hands as it sprays, and anything else (horn, toy, radio, phone, till, bear) is lifted and
+    // worked at with a little shake, so you can see it's you making that racket
+    if (useT > 0 && vm.type) {
+      const p = 1 - useT / USE, e = sstep(0, 0.18, p) * (1 - sstep(0.75, 1, p)), h = holdOf(vm.type);
+      if (vm.type === 'bell') { const j = Math.sin(p * 38) * e; pivot(h, 0.1 * e, 0, j * 0.5, j * 0.02, 0.04 * e, 0); }
+      else if (vm.type === 'camera') { const k = Math.exp(-Math.pow((p - 0.45) / 0.04, 2)); pivot(h, 0.05 * k, 0, 0, (0.02 - h.p[0]) * e, (-0.12 - h.p[1]) * e, (-0.34 - h.p[2]) * e + 0.02 * k); }
+      else if (vm.type === 'extinguisher') { const j = (Math.random() - 0.5) * 0.025 * e; pivot(h, 0.12 * e + j, j, j, j, 0.02 * e, 0.03 * e); }
+      else { const j = Math.sin(p * 30) * e; pivot(h, 0.15 * e + j * 0.06, j * 0.08, -j * 0.05, -0.03 * e, 0.04 * e + j * 0.008, 0.03 * e); }
+    }
+    // throwing a stun grenade or a lit charge: the arm draws back and up past the shoulder, then whips forward and lets go
+    // (the throw is sent at the top of the whip; after that the hand is empty)
+    if (throwT > 0 && vm.type) {
+      const p = 1 - throwT / THROW, b = sstep(0, 0.6, p), f = sstep(0.6, 1, p);
+      pivot(holdOf(vm.type), -0.7 * b + 1.1 * f, 0.15 * b, -0.2 * b, 0.04 * b - 0.06 * f, 0.1 * b - 0.04 * f, 0.15 * b - 0.3 * f);
+    }
     // a lit charge spits sparks from its fuse
     if (vm.item && vm.type === 'bomb') { const sp = vm.item.getObjectByName('spark'); if (sp) sp.scale.setScalar(0.6 + Math.random() * 0.9); }
     if (vm.item) {
@@ -20373,6 +20404,11 @@ const Player = (() => {
       if (h.gripL) { const L = vm.armL; L.rotation.set(h.grL[0], h.grL[1], h.grL[2]); _vmv.set(0, 0, -0.04).applyEuler(L.rotation); L.position.set(h.p[0] + h.gripL[0] - _vmv.x, h.p[1] + h.gripL[1] - _vmv.y, h.p[2] + h.gripL[2] - _vmv.z); }
       else { vm.armL.position.set(h.p[0] - 0.22, h.p[1] - 0.06, h.p[2] + 0.12); vm.armL.rotation.set(0.1, -0.25, 0); }
     }
+  }
+  // turn the held thing (and the hands on it) about its own middle, not about your eye, then shift it by (dx, dy, dz)
+  function pivot(h, rx, ry, rz, dx, dy, dz) {
+    vm.holder.rotation.set(rx, ry, rz); _vmp.set(h.p[0], h.p[1], h.p[2]);
+    vm.holder.position.set(h.p[0] + dx, h.p[1] + dy, h.p[2] + dz).sub(_vmp.applyEuler(vm.holder.rotation));
   }
   function eyeH() { return lerp(1.62, 1.05, crouchT); }
   function surface(me) {
@@ -20676,7 +20712,7 @@ const Player = (() => {
         if (d.battery && it.on) { it.battery = Math.max(0, it.battery - dt / (d.battery * cells)); if (it.battery <= 0) { it.on = false; SFX.play('click'); HUD.toast(d.name + ': battery dead'); if (d.lamp) G.request({ a: 'lamp', item: it.id, on: false }); } }
       }
       // ---------- use item ----------
-      swingT = Math.max(0, swingT - dt); swingCd -= dt; useCd -= dt; scanCd -= dt; eatT = Math.max(0, eatT - dt); unwrapT = Math.max(0, unwrapT - dt);
+      swingT = Math.max(0, swingT - dt); swingCd -= dt; useCd -= dt; scanCd -= dt; eatT = Math.max(0, eatT - dt); unwrapT = Math.max(0, unwrapT - dt); useT = Math.max(0, useT - dt); throwT = Math.max(0, throwT - dt);
       me.radio = false;
       if (cur && !ui) {
         const d = ITEMS[cur.type];
@@ -20688,9 +20724,11 @@ const Player = (() => {
             const e = cam.getWorldPosition(new THREE.Vector3()), dir = cam.getWorldDirection(new THREE.Vector3());
             setTimeout(() => G.request({ a: 'swing', o: [e.x, e.y, e.z], d: [dir.x, dir.y, dir.z] }), 160);
           } else if ((cur.type === 'stun' || d.bomb) && useCd <= 0) {
-            useCd = 1; SFX.play(d.bomb ? 'swing' : 'pin');
-            const e = cam.getWorldPosition(new THREE.Vector3()), dir = cam.getWorldDirection(new THREE.Vector3());
-            G.request({ a: 'throw', item: cur.id, o: [e.x, e.y, e.z], d: [dir.x, dir.y, dir.z] });
+            // the pin comes out (or the fuse is already going), the arm draws back, and it leaves the hand on the whip forward;
+            // where it goes is wherever you're looking as it leaves
+            useCd = 1; throwT = THROW; SFX.play(d.bomb ? 'swing' : 'pin');
+            const id = cur.id;
+            setTimeout(() => { const e = cam.getWorldPosition(new THREE.Vector3()), dir = cam.getWorldDirection(new THREE.Vector3()); G.request({ a: 'throw', item: id, o: [e.x, e.y, e.z], d: [dir.x, dir.y, dir.z] }); }, THROW * 600);
           } else if (d.gift && useCd <= 0 && unwrapT <= 0) {
             // tear it open; whatever was inside ends up in your hand
             useCd = 1.4; unwrapT = 0.8; SFX.play('unwrap', null, { vol: 0.8 });
@@ -20699,7 +20737,7 @@ const Player = (() => {
             // up to the mouth first; it is gone once it has gone down
             useCd = 1.4; eatT = 1.1; SFX.play(FOOD[cur.type].sound, null, { vol: 0.8 });
             const id = cur.id; setTimeout(() => G.request({ a: 'eat', item: id }), 650);
-          } else if (d.noise && useCd <= 0) { useCd = 1.4; G.request({ a: 'noise', item: cur.id }); }
+          } else if (d.noise && useCd <= 0) { useCd = 1.4; useT = USE; G.request({ a: 'noise', item: cur.id }); }
           else if (cur.type === 'walkie' && G.players.size <= 1 && useCd <= 0) {
             useCd = 2.5; SFX.play('static', null, { dur: 0.4 });
             if (Math.random() < 0.3) setTimeout(() => SFX.play('radio_ghost', null, { vol: 0.8 }), 600);
@@ -24152,6 +24190,7 @@ const G = {
         L('COMMANDS', 'hi');
         L('  STORE            - tools & ship upgrades', '', 'store');
         L('  BUY <ITEM> [N]   - purchase (delivered to ship)', '', 'store');
+        L('  INFO <ITEM>      - what a tool or upgrade does', '', 'store');
         L('  SITES            - list salvage sites', '', 'sites');
         L('  ROUTE <SITE>     - plot a course (then pull the JUMP lever)', '', 'sites');
         L('  SELL             - sell all scrap aboard (in orbit)', '', 'sell');
@@ -24174,6 +24213,8 @@ const G = {
       }
       case 'info': {
         const q = norm(parts.slice(1).join(''));
+        // (INFO on its own named nothing: it used to answer with the first thing in the store)
+        if (!q) { L('INFO ON WHAT? Try STORE.', 'bad'); break; }
         const tool = SHOP_TOOLS.find((k) => k === q || norm(ITEMS[k].name).startsWith(q) || k.startsWith(q));
         const up = Object.keys(UPGRADES).find((k) => k === q || norm(UPGRADES[k].name).startsWith(q) || k.startsWith(q));
         if (tool) { L(ITEMS[tool].name.toUpperCase() + '  —  $' + ITEMS[tool].price, 'hi'); L(ITEMS[tool].desc); L('Weight: ' + ITEMS[tool].weight + ' kg' + (ITEMS[tool].battery ? '   ·   battery powered' : '')); out.push({ segs: [{ t: '[ BUY ONE ]', cmd: 'buy ' + tool, c: 'btn' }, { t: '   ' }, { t: '[ BACK TO STORE ]', cmd: 'store', c: 'btn dim' }] }); }
@@ -24216,16 +24257,16 @@ const G = {
         L('SALVAGE SITES', 'hi');
         for (const k in SITES) {
           const s = SITES[k]; if (s.bonus) continue;
-          L(`  ${s.name.padEnd(16)} RISK: ${s.risk.padEnd(8)} ${s.cost ? 'ROUTE $' + s.cost : 'FREE'}${run.route === k ? '   << HERE' : run.course === k ? '   << COURSE' : ''}`, run.route === k || run.course === k ? 'hi' : '', 'route ' + k); L('     ' + s.desc, 'dim');
+          L(`  ${s.name.padEnd(18)} RISK: ${s.risk.padEnd(8)} ${s.cost ? 'ROUTE $' + s.cost : 'FREE'}${run.route === k ? '   << HERE' : run.course === k ? '   << COURSE' : ''}`, run.route === k || run.course === k ? 'hi' : '', 'route ' + k); L('     ' + s.desc, 'dim');
           // (a giant's moons, under it: open every day, a free hop from one to the next)
           if (s.giant) for (const b of BODIES[k]) { const m = SITES[b.key], here = run.route === b.key ? '   << HERE' : run.course === b.key ? '   << COURSE' : '';
-            L(`    ${m.name.padEnd(14)} RISK: ${m.risk.padEnd(8)} ${b.kind === 'rock' ? 'MOONLET' : 'MOON'}${here}`, here ? 'hi' : '', 'route ' + b.key); L('       ' + m.desc + ' NO AIR, LIGHT GRAVITY.', 'dim'); }
+            L(`    ${m.name.padEnd(16)} RISK: ${m.risk.padEnd(8)} ${b.kind === 'rock' ? 'MOONLET' : 'MOON'}${here}`, here ? 'hi' : '', 'route ' + b.key); L('       ' + m.desc + ' NO AIR, LIGHT GRAVITY.', 'dim'); }
         }
         // (and today's beacon, if one of the bodies round here is showing one)
         { const sig = G.signal(run);
           if (sig) { const s = SITES[sig], home = SITES[s.bonus];
             L(''); L('BEACON  ·  TODAY ONLY', 'hi');
-            L(`  ${s.name.padEnd(16)} RISK: ${s.risk.padEnd(8)} BONUS${run.route === sig ? '   << HERE' : run.course === sig ? '   << COURSE' : ''}`, run.route === sig || run.course === sig ? 'hi' : '', 'route ' + sig);
+            L(`  ${s.name.padEnd(18)} RISK: ${s.risk.padEnd(8)} BONUS${run.route === sig ? '   << HERE' : run.course === sig ? '   << COURSE' : ''}`, run.route === sig || run.course === sig ? 'hi' : '', 'route ' + sig);
             L(`     ${s.biome === 'rock' ? 'A rock' : 'The moon'} off ${home.name}: a short hop from there. ${s.desc}`, 'dim');
             L('     NO AIR, LIGHT GRAVITY', 'dim');
           } }

@@ -241,10 +241,10 @@ const HUD = (() => {
     },
     spectate(p) {
       const e = $('spectate');
-      e.classList.add('on');
+      e.classList.add('on'); $('hud').classList.add('spec');
       e.innerHTML = p ? `SPECTATING <span style="color:var(--amber-hi)">${esc(p.name.toUpperCase())}</span><br><span style="font-size:18px;opacity:.6">[CLICK] NEXT CREWMATE</span>` : '<span style="color:var(--red)">ALL CREW LOST</span>';
     },
-    hideSpectate() { $('spectate').classList.remove('on'); },
+    hideSpectate() { $('spectate').classList.remove('on'); $('hud').classList.remove('spec'); },
     // a cinematic: bars close in top and bottom, the play HUD fades out of the way
     letterbox(on) { $('bars').classList.toggle('on', on); $('hud').classList.toggle('cine', on); },
     struggle(on) { $('struggle').classList.toggle('on', on); $('struggle').innerHTML = on ? 'SOMETHING IS ON YOUR HEAD<br><span style="font-size:22px">MASH [E] TO TEAR IT OFF</span>' : ''; },

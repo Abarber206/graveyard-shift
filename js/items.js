@@ -981,7 +981,8 @@ const HOLD = {
   engine: { p: [0, -0.82, -0.85], r: [0.15, 0, 0] },
   register: { p: [0, -0.74, -0.8], r: [0.15, 0, 0] },
   jar: { p: [0, -0.8, -0.8], r: [0, 0, 0] },
-  core: { p: [0, -1.1, -0.85], r: [0, 0, 0] },
+  // (hugged low in front of you, its lid and the top of its glow just showing over the pockets)
+  core: { p: [0, -1.0, -0.86], r: [0.05, 0, 0] },
   goldbar: { p: [0.22, -0.3, -0.5], r: [0, 0.3, 0] },
   typewriter: { p: [0.16, -0.4, -0.6], r: [0.1, -0.2, 0] },
   radio: { p: [0.18, -0.42, -0.6], r: [0.05, -0.25, 0] },
@@ -992,6 +993,17 @@ const HOLD = {
   extinguisher: { p: [0.24, -0.5, -0.55], r: [0, 0, 0] },
   lantern: { p: [0.2, -0.33, -0.5], r: [0.15, 0, 0] },
   candelabra: { p: [0.22, -0.5, -0.6], r: [0, 0, 0] },
+  // small flat things are tipped up to the eye to be looked at (held flat at the default they showed only an edge, or
+  // slid out of view under the bottom of the screen): the watch's face, the board's chips, the top note of the wad
+  watch: { p: [0.15, -0.19, -0.4], r: [1.05, 0.2, 0] },
+  circuit: { p: [0.17, -0.23, -0.48], r: [1.0, 0.25, 0] },
+  cash: { p: [0.17, -0.22, -0.45], r: [0.85, 0.3, 0] },
+  mask: { p: [0.2, -0.24, -0.56], r: [1.0, 0.3, 0] },
+  gear: { p: [0.24, -0.3, -0.6], r: [0.9, 0.2, 0] },
+  bolt: { p: [0.22, -0.27, -0.52], r: [0.2, 0.5, 0] },
+  // (and the faces turned round to look back at you, not away up the corridor)
+  doll: { p: [0.21, -0.25, -0.55], r: [0.05, 1.9, 0] },
+  skull: { p: [0.2, -0.25, -0.5], r: [0.15, 2.7, 0] },
   // snacks are held in a fist closed round the lower part (grip: where the fist sits, from the item's origin; gr: how
   // the forearm comes in, from below and to the right so it never hides what's in the hand)
   cola: { p: [0.17, -0.2, -0.5], r: [0.12, 0.6, 0], grip: [0.01, 0.03, 0.008], gr: [1.0, 0.5, 0], fist: true },

@@ -57,7 +57,7 @@ const HUD = (() => {
     cmd = cmd.trim(); if (!cmd) return;
     termHistory.unshift(cmd); termHistIdx = -1;
     const c = cmd.toLowerCase();
-    if (c === 'clear' || c === 'cls' || c === 'home') { home(); return; }
+    if (c === 'clear' || c === 'cls' || c === 'home') { home(); G.request({ a: 'termHome' }); return; }
     if (c === 'exit' || c === 'quit' || c === 'close') { HUD.closeTerminal(true); return; }
     lastCmd = c;
     SFX.play('beep', null, { f: 1200 });
@@ -98,8 +98,22 @@ const HUD = (() => {
         else if (e.key === 'PageDown' || e.key === 'PageUp') { $('term-out').scrollTop += (e.key === 'PageDown' ? 1 : -1) * 200; updateMore(); e.preventDefault(); }
         else SFX.play('key');
       });
+      // (what you type shows on the terminal's own screen too, for whoever's looking over your shoulder)
+      let typeT = null;
+      ti.addEventListener('input', () => { if (typeT) return; typeT = setTimeout(() => { typeT = null; if (termOpen) G.request({ a: 'termType', text: ti.value }); }, 120); });
       $('term-out').addEventListener('click', (e) => { const c = e.target.closest('.cmd'); if (c) runTerm(c.dataset.cmd); if (!Touch.on) ti.focus(); });
       $('term-out').addEventListener('scroll', updateMore);
+      // (the terminal's own screen follows your scrolling: the first line you can see, counted past the echo)
+      let scrollT = null;
+      $('term-out').addEventListener('scroll', () => {
+        if (scrollT) return;
+        scrollT = setTimeout(() => {
+          scrollT = null; if (!termOpen) return;
+          const o = $('term-out'), kids = [...o.children], skip = kids[0] && kids[0].classList.contains('echo') ? 1 : 0;
+          let i = kids.findIndex((k) => k.offsetTop - o.offsetTop + k.offsetHeight > o.scrollTop + 2);
+          G.request({ a: 'termScroll', top: Math.max(0, (i < 0 ? kids.length - 1 : i) - skip) });
+        }, 150);
+      });
       $('term-exit').addEventListener('click', () => HUD.closeTerminal(true));
       $('terminal').addEventListener('mousedown', (e) => { if (e.target.id === 'terminal') HUD.closeTerminal(true); });
       const bar = $('term-bar');
@@ -164,14 +178,13 @@ const HUD = (() => {
       // (on a touch screen the keyboard only comes up when you tap the command line; the buttons cover most things)
       if (!Touch.on) setTimeout(() => $('term-input').focus(), 0);
       SFX.play('beep', null, { f: 660 }); SFX.play('static', null, { dur: 0.25, vol: 0.5 });
-      G.ship.drawTerminal(['MERCY OS  v2.31', '----------------', 'USER SESSION', 'ACTIVE', '> _']);
       clearTimeout(tearTimer); tearTimer = setTimeout(tear, 1500);
     },
     closeTerminal(relock) {
       if (!termOpen) return;
       termOpen = false; $('terminal').classList.add('hidden'); $('term-input').blur();
       clearTimeout(tearTimer);
-      G.ship.drawTerminal();
+      G.request({ a: 'termClose' });
       if (relock) Input.lock();
     },
     termPrint(lines) { if (termOpen) show(lines, lastCmd); },
@@ -228,10 +241,10 @@ const HUD = (() => {
     },
     spectate(p) {
       const e = $('spectate');
-      e.classList.add('on');
+      e.classList.add('on'); $('hud').classList.add('spec');
       e.innerHTML = p ? `SPECTATING <span style="color:var(--amber-hi)">${esc(p.name.toUpperCase())}</span><br><span style="font-size:18px;opacity:.6">[CLICK] NEXT CREWMATE</span>` : '<span style="color:var(--red)">ALL CREW LOST</span>';
     },
-    hideSpectate() { $('spectate').classList.remove('on'); },
+    hideSpectate() { $('spectate').classList.remove('on'); $('hud').classList.remove('spec'); },
     // a cinematic: bars close in top and bottom, the play HUD fades out of the way
     letterbox(on) { $('bars').classList.toggle('on', on); $('hud').classList.toggle('cine', on); },
     struggle(on) { $('struggle').classList.toggle('on', on); $('struggle').innerHTML = on ? 'SOMETHING IS ON YOUR HEAD<br><span style="font-size:22px">MASH [E] TO TEAR IT OFF</span>' : ''; },

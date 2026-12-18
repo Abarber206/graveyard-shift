@@ -16,6 +16,15 @@ const ROOF = { x0: -6.0, x1: -0.6, z0: -0.6, z1: 3.9, y: 5.15, hx: -1.85, hz: 3.
 // hard it bends light passing by close (bend) and further off (mass), and its throat's radius out in the backdrop,
 // where it opens about 420 ahead
 const HOLE = { L: 1.2, Lin: 5, bend: 0.6, mass: 0.15, a: 100, D: 420 };
+// how big the world we're bound for is shown through the far mouth (its angular radius, in radians: see farShot)
+const FAR_R = 0.2;
+// (a uniform's value kept, and put back in place where it's a vector, a colour or a list of them)
+const cloneU = (v) => (Array.isArray(v) ? v.map(cloneU) : v && !v.isTexture && v.clone ? v.clone() : v);
+const restoreU = (cur, v) => {
+  if (Array.isArray(cur)) { cur.forEach((c, i) => c.copy(v[i])); return cur; }
+  if (cur && !cur.isTexture && cur.copy && v && !v.isTexture) { cur.copy(v); return cur; }
+  return v;
+};
 const DELIVERY = { close: 0.3, appear: 0.8, open: 9.6, arrive: 12.2, inside: 13.0, drop: 13.5, spawn: 13.5, leave: 14.2, out: 15.0, gone: 16.6, shut: 16.0, sealed: 17.6, end: 18.0 };
 
 const Ship = (() => {
@@ -24,9 +33,10 @@ const Ship = (() => {
   const halfAt = (x) => CK.w0 - (x - CK.x0) * ((CK.w0 - CK.w1) / (CK.x1 - CK.x0));
   const _dh = new THREE.Vector3(), _washInv = new THREE.Matrix4(), _washP = new THREE.Vector3(), _smN = new THREE.Vector3(), _smB = new THREE.Vector3(), _smJ = new THREE.Vector3(), _smD = new THREE.Vector3(), _occ = new THREE.Vector3(), _lf = new THREE.Vector3(), _lu = new THREE.Vector3(), _lc = new THREE.Vector3(), _camP = new THREE.Vector3(0, 1.6, 0), _pq = new THREE.Quaternion();
   // turning the ship round in space (see orbit): the turn, the full turn; dropping out of a jump the world ends up dead
-  // ahead, and coming down out of orbit the ship lines itself up with its orbit (the two frames it matches, and the
-  // world's turning under it as it goes round)
-  const _eye = new THREE.Vector3(), _tq = new THREE.Quaternion(), _tqFull = new THREE.Quaternion(), _tqI = new THREE.Quaternion(), _Dw = new THREE.Vector3(), _ahead = new THREE.Vector3(1, -0.03, 0).normalize();
+  // ahead (a touch to the right, so the windshield's middle post doesn't hide it while it's small), and coming down
+  // out of orbit the ship lines itself up with its orbit (the two frames it matches, and the world's turning under it
+  // as it goes round)
+  const _eye = new THREE.Vector3(), _tq = new THREE.Quaternion(), _tqFull = new THREE.Quaternion(), _tqI = new THREE.Quaternion(), _Dw = new THREE.Vector3(), _ahead = new THREE.Vector3(1, -0.03, 0.09).normalize();
   const _gA = new THREE.Matrix4(), _gB = new THREE.Matrix4(), _g1 = new THREE.Vector3(), _g2 = new THREE.Vector3(), _g3 = new THREE.Vector3(), _gF = new THREE.Vector3(), _gTr = new THREE.Quaternion();
   const _gS = new THREE.Vector3(), _gN = new THREE.Vector3(), _gM = new THREE.Vector3(), _gX = new THREE.Vector3(), _gV = new THREE.Vector3();
   const _rw = new THREE.Vector3(), _rv = new THREE.Vector3(), _rq = new THREE.Quaternion();
@@ -1227,7 +1237,7 @@ const Ship = (() => {
         for (const kx of [0.3, 0.38]) { const k = mm(new THREE.CylinderGeometry(0.018, 0.018, 0.02, 12), MATS.get('darkmetal'), kx, -0.345, 0.045); k.rotation.x = Math.PI / 2; }
         mm(new THREE.BoxGeometry(0.014, 0.014, 0.01), this.cm.glowGreen, 0.43, -0.345, 0.04);
         { const pl = mm(new THREE.PlaneGeometry(0.2, 0.045), new THREE.MeshStandardMaterial({ map: TEX.sign('MERCY  T-400', { w: 256, h: 56, size: 30, bg: '#2a2824', fg: '#c9b88a', border: false }), roughness: 0.6 }), -0.32, -0.345, 0.038); pl.castShadow = false; }
-        this.termCanvas = TEX.canvas(256, 160);
+        this.termCanvas = TEX.canvas(512, 320);
         this.termTex = new THREE.CanvasTexture(this.termCanvas[0]); this.termTex.colorSpace = THREE.SRGBColorSpace;
         { const scr = mm(new THREE.PlaneGeometry(0.88, 0.55), new THREE.MeshBasicMaterial({ map: this.termTex }), 0, -0.005, 0.012); scr.castShadow = false; }
         this.pb('darkmetal', 0.1, 0.16, 0.1, 2.65, top + 0.08, -3.7); this.pb('darkmetal', 0.38, 0.025, 0.3, 2.65, top + 0.0125, -3.7);
@@ -1583,39 +1593,49 @@ const Ship = (() => {
       blanket(-1, -7.05, 3.5, [-2.2, -5.0]);
       blanket(1, -7.05, AIRLOCK.x0, [-5.8]);
       blanket(1, AIRLOCK.x1, 3.5, [2.5]);
-      // cobwebs up in the corners, under the pipes where no broom reaches: grey with dust, catching the light (the bay's
-      // back corners and the bulkhead's, and up in the airlock)
+      // cobwebs up in the corners, under the pipes where no broom reaches (the bay's back corners and the bulkhead's, and
+      // by the airlock): real threads, each strung between the two walls with its hub pulled out of the corner, so the
+      // web is a shallow sagging funnel and not a picture of one; a ragged spiral, a few broken strands hanging off it.
+      // They're kept between the wall and the pipe that runs along it
       {
-        const tex = TEX.drawn(256, 256, (g) => { const r = new RNG(4127), hx = 124, hy = 96;
-        g.strokeStyle = 'rgba(240,236,228,0.85)'; g.lineWidth = 1.2; g.lineCap = 'round';
-        // (the spokes out to the walls and the top; the bottom edge hangs free, a looser frame thread across it)
-        const sp = [];
-        for (let i = 0; i < 13; i++) { const a = -Math.PI + (i + r.range(-0.3, 0.3)) * (TAU / 13), dx = Math.cos(a), dy = Math.sin(a), k = Math.min(dx ? (dx > 0 ? 254 - hx : hx - 2) / Math.abs(dx) : 1e9, dy ? (dy > 0 ? (226 - hy) * 0.8 : hy - 2) / Math.abs(dy) : 1e9); sp.push([a, k]); }
-        for (const [a, k] of sp) { g.beginPath(); g.moveTo(hx, hy); g.lineTo(hx + Math.cos(a) * k, hy + Math.sin(a) * k); g.stroke(); }
-        // (the spiral, each turn sagging in a little between the spokes, and broken here and there)
-        for (let rr = 7; rr < 150; rr += r.range(6.5, 9.5)) for (let i = 0; i < sp.length; i++) {
-          const [a0, k0] = sp[i], [a1, k1] = sp[(i + 1) % sp.length]; if (rr > Math.min(k0, k1) - 3 || r.chance(0.12)) continue;
-          const am = (a0 + a1 + (a1 < a0 ? TAU : 0)) / 2;
-          g.beginPath(); g.moveTo(hx + Math.cos(a0) * rr, hy + Math.sin(a0) * rr); g.quadraticCurveTo(hx + Math.cos(am) * rr * 0.9, hy + Math.sin(am) * rr * 0.9, hx + Math.cos(a1) * rr, hy + Math.sin(a1) * rr); g.stroke();
-        }
-        // (loose strands hanging off it, and dust caught along the threads)
-        g.strokeStyle = 'rgba(236,232,224,0.45)';
-        for (let i = 0; i < 6; i++) { const x = r.range(40, 216), y = r.range(120, 190), l = r.range(18, 50); g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + r.range(-8, 8), y + l * 0.6, x + r.range(-4, 4), y + l); g.stroke(); }
-        g.fillStyle = 'rgba(220,214,204,0.55)';
-        for (let i = 0; i < 160; i++) { const [a, k] = sp[r.int(0, sp.length - 1)], d = r.range(4, k); g.fillRect(hx + Math.cos(a) * d - 0.8, hy + Math.sin(a) * d - 0.8, r.range(1, 2.4), r.range(1, 2.4)); }
-        });
-        const wm = new THREE.MeshStandardMaterial({ map: tex, color: 0xd6d1c8, roughness: 1, transparent: true, depthWrite: false, side: THREE.DoubleSide });
-        // (a sheet across the corner from (ax, az) on one wall to (bx, bz) on the other, y0 up to y1)
-        const web = (ax, az, bx, bz, y0, y1, flip) => {
-          const a = new THREE.Vector3(ax, 0, az), b = new THREE.Vector3(bx, 0, bz), e1 = b.clone().sub(a), w = e1.length(); e1.divideScalar(w);
-          const e2 = new THREE.Vector3(0, 1, 0), e3 = new THREE.Vector3().crossVectors(e1, e2), geo = new THREE.PlaneGeometry(w, y1 - y0);
-          if (flip) { const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i)); }
-          const m = new THREE.Mesh(geo, wm); m.matrixAutoUpdate = false; m.matrix.makeBasis(e1, e2, e3).setPosition(a.add(b).multiplyScalar(0.5).setY((y0 + y1) / 2));
-          m.castShadow = false; m.renderOrder = 2; this.group.add(m);
+        const pts = [], r = new RNG(4127);
+        const seg = (a, b) => pts.push(a.x, a.y, a.z, b.x, b.y, b.z);
+        // (sagging a little: a thread drawn as a few pieces, its middle let down by droop)
+        const thread = (a, b, droop, n = 3) => { let p = a; for (let i = 1; i <= n; i++) { const t = i / n, q = a.clone().lerp(b, t); q.y -= droop * 4 * t * (1 - t); seg(p, q); p = q; } };
+        // (cx, cz) the corner; ua / ub the ways along its two walls, la / lb how far it reaches along each; y0 up to y1
+        const web = (cx, cz, ua, ub, la, lb, y0, y1) => {
+          const C = (s, t, y) => V(cx + ua.x * s + ub.x * t, y, cz + ua.z * s + ub.z * t), h = y1 - y0;
+          // (where it's fixed: down the edge of each wall, along the top, and the corner itself)
+          const anch = [];
+          for (let i = 0; i <= 4; i++) anch.push(C(la * r.range(0.9, 1), 0, y0 + h * (0.25 + 0.75 * i / 4)));
+          anch.push(C(la * 0.5, 0, y1), C(0, 0, y1), C(0, lb * 0.5, y1));
+          for (let i = 4; i >= 0; i--) anch.push(C(0, lb * r.range(0.9, 1), y0 + h * (0.25 + 0.75 * i / 4)));
+          const hub = C(la * 0.42, lb * 0.42, y0 + h * 0.62);
+          // (the frame along each wall and the free edge hanging between their feet)
+          for (let i = 0; i < anch.length - 1; i++) seg(anch[i], anch[i + 1]);
+          thread(anch[anch.length - 1], anch[0], h * 0.18, 6);
+          // (spokes out to the frame, the bottom ones to the free edge)
+          const spokes = anch.slice(), e0 = anch[anch.length - 1], e1 = anch[0];
+          for (const t of [0.3, 0.55, 0.8]) { const q = e0.clone().lerp(e1, t); q.y -= h * 0.18 * 4 * t * (1 - t); spokes.push(q); }
+          spokes.sort((a, b) => Math.atan2(a.y - hub.y, (a.x - hub.x) * ua.x + (a.z - hub.z) * ua.z - (a.x - hub.x) * ub.x - (a.z - hub.z) * ub.z) - Math.atan2(b.y - hub.y, (b.x - hub.x) * ua.x + (b.z - hub.z) * ua.z - (b.x - hub.x) * ub.x - (b.z - hub.z) * ub.z));
+          for (const s of spokes) seg(hub, s);
+          // (the spiral: round and round, each turn sagging between spokes, broken here and there)
+          for (let k = r.range(0.1, 0.16); k < 0.95; k += r.range(0.07, 0.11)) for (let i = 0; i < spokes.length; i++) {
+            if (r.chance(0.2)) continue;
+            const a = hub.clone().lerp(spokes[i], k + r.range(-0.025, 0.025)), b = hub.clone().lerp(spokes[(i + 1) % spokes.length], k + r.range(-0.025, 0.025));
+            if (a.distanceTo(b) > 0.25) continue;
+            thread(a, b, 0.012 * k, 2);
+          }
+          // (broken strands hanging off it, dust-heavy)
+          for (let i = 0; i < 4; i++) { const t = r.range(0.15, 0.85), a = e0.clone().lerp(e1, t); a.y -= h * 0.18 * 4 * t * (1 - t); const l = r.range(0.08, 0.3); thread(a, a.clone().add(V(r.range(-0.03, 0.03), -l, r.range(-0.03, 0.03))), -0.01, 3); }
         };
-        web(-6.97, -3.4, -6.55, -3.95, 2.25, 3.08, false); web(-6.97, 3.5, -6.72, 3.95, 2.4, 3.08, true);
-        web(3.47, -3.35, 2.9, -3.95, 2.3, 3.08, true); web(3.47, 3.4, 2.95, 3.95, 2.4, 3.08, false);
-        web(-3.52, 3.62, -3.24, 3.95, 2.5, 3.08, true);
+        const X = V(1, 0, 0), Z = V(0, 0, 1), nX = V(-1, 0, 0), nZ = V(0, 0, -1);
+        web(-6.97, -3.95, X, Z, 0.45, 0.3, 2.3, 3.06); web(-6.97, 3.95, X, nZ, 0.3, 0.3, 2.45, 3.06);
+        web(3.47, -3.95, nX, Z, 0.5, 0.3, 2.35, 3.06); web(3.47, 3.95, nX, nZ, 0.26, 0.3, 2.78, 3.06);
+        web(-3.52, 3.95, X, nZ, 0.28, 0.3, 2.55, 3.06);
+        const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+        const m = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xa29d92, transparent: true, opacity: 0.3, depthWrite: false }));
+        m.renderOrder = 2; this.group.add(m);
       }
       // perforated steel panels over the whole ceiling
       // (with the roof hatch's opening cut in it, over the airlock)
@@ -2670,18 +2690,19 @@ const Ship = (() => {
       // It's drawn on a dome round the eye, each pixel's line of sight bent as it would be (see uMode), over a snapshot
       // of the sky out here (skyShot: as it is when the lever's pulled; then, from in the throat, the one we're bound
       // for, as it'll be when we come out). What's through a mouth, from outside, is the far side's own sky, worked
-      // out as it's looked at (farSky, set up by holeFar), since that world isn't there to be seen until we arrive.
+      // out as it's looked at (farSky, set up by holeFar), and in it the world we're bound for itself, with whatever
+      // circles it and its rings, from a snapshot of it taken at the lever (farShot, tObj) from where the far mouth is,
+      // where we'll come out.
       this.holeU = {
         tSky: { value: null }, tFar: { value: null }, uFarMix: { value: 0 }, uMode: { value: 0 }, uP: { value: V(400, 0, 0) }, uA: { value: 0 }, uL: { value: new THREE.Vector2(HOLE.L, 0) },
         uBend: { value: new THREE.Vector2(HOLE.bend, HOLE.mass) }, uTexel: { value: 0.003 }, uK: { value: 0 }, uGlint: { value: 0 },
-        uFarM: { value: new THREE.Matrix3() }, uFarW: { value: V(1, 0, 0) }, uFarR: { value: 0.05 }, uFarSun: { value: V(0, 1, 0) }, uGal: { value: V(0, 0, 1) },
-        uFarTint: { value: new THREE.Color() }, uFarAir: { value: new THREE.Color() }, uFarAirless: { value: 0 },
+        uFarM: { value: new THREE.Matrix3() }, uFarQ: { value: new THREE.Matrix3() }, uFarSun: { value: V(0, 1, 0) }, uGal: { value: V(0, 0, 1) }, tObj: { value: null }, uObj: { value: 0 },
       };
       this.hole = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), new THREE.ShaderMaterial({
         uniforms: this.holeU,
         vertexShader: 'varying vec3 vD; void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vD = wp.xyz - cameraPosition; gl_Position = projectionMatrix * viewMatrix * wp; }',
-        fragmentShader: `uniform samplerCube tSky, tFar; uniform float uMode, uA, uTexel, uK, uGlint, uFarR, uFarAirless, uFarMix; uniform vec2 uL, uBend;
-          uniform vec3 uP, uFarW, uFarSun, uGal, uFarTint, uFarAir; uniform mat3 uFarM; varying vec3 vD;
+        fragmentShader: `uniform samplerCube tSky, tFar, tObj; uniform float uMode, uA, uTexel, uK, uGlint, uFarMix, uObj; uniform vec2 uL, uBend;
+          uniform vec3 uP, uFarSun, uGal; uniform mat3 uFarM, uFarQ; varying vec3 vD;
           float hs(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
           float vn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
             return mix(mix(mix(hs(i), hs(i + vec3(1.0, 0.0, 0.0)), f.x), mix(hs(i + vec3(0.0, 1.0, 0.0)), hs(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
@@ -2714,15 +2735,6 @@ const Ship = (() => {
             // (its sun: a blinding point; bloom does the rest)
             float ds = length(d - uFarSun), ss = 0.005, sw = ss * ss + w * w;
             c += vec3(1.0, 0.95, 0.86) * (400.0 * ss * ss / sw * exp(-ds * ds / sw) + 0.15 * exp(-ds * 30.0));
-            // (the world, straight through: lit by that sun, a sliver of bright air round its sunward limb; seen too
-            // small to make out, the light of it spread over the pixel)
-            float fw = dot(d, uFarW); vec3 v = d - uFarW * fw; float lv = length(v);
-            if (fw > 0.0 && lv < uFarR + w) {
-              float rr = min(lv / uFarR, 1.0); vec3 nn = v / uFarR - uFarW * sqrt(1.0 - rr * rr);
-              float lit = max(dot(nn, uFarSun), 0.0), tex = 0.75 + 0.5 * vn(uFarM * nn * 9.0);
-              vec3 wc = uFarTint * (0.9 * lit * tex + 0.004) + uFarAir * (1.0 - uFarAirless) * pow(rr, 5.0) * smoothstep(-0.25, 0.35, dot(nn, uFarSun)) * 0.7 * smoothstep(uFarR, 0.2 * uFarR, w);
-              c = mix(c, wc, (1.0 - smoothstep(uFarR - w, uFarR + w, lv)) * uFarR * uFarR / (uFarR * uFarR + w * w));
-            }
             return c;
           }
           void main(){
@@ -2755,10 +2767,20 @@ const Ship = (() => {
               far = cp >= 0.0 ? 1.0 : 0.0;
             }
             vec3 gx = dFdx(sd), gy = dFdy(sd), px = fwidth(d);
-            // (this side: the snapshot; the far side: its own sky, or (uFarMix) the snapshot of what's really there)
+            // (the far side as it's laid out from the far mouth: the middle of this one turned onto the way to the world)
+            vec3 fd = uFarQ * sd;
+            // (this side: the snapshot; the far side: its own sky with the world we're bound for in it, or (uFarMix) the
+            // snapshot of what's really there)
             vec3 col;
             if (far < 0.5) col = textureGrad(tSky, sd, gx, gy).rgb;
-            else { col = uFarMix < 1.0 ? farSky(sd, 0.7 * max(length(gx), length(gy)) + 1e-5) : vec3(0.0); if (uFarMix > 0.0) col = mix(col, textureGrad(tFar, sd, gx, gy).rgb, uFarMix); }
+            else {
+              col = vec3(0.0);
+              if (uFarMix < 1.0) {
+                col = farSky(fd, 0.7 * max(length(gx), length(gy)) + 1e-5);
+                if (uObj > 0.0) { vec4 ob = textureGrad(tObj, fd, uFarQ * gx, uFarQ * gy); col = ob.rgb + col * (1.0 - min(ob.a, 1.0)); }
+              }
+              if (uFarMix > 0.0) col = mix(col, textureGrad(tFar, sd, gx, gy).rgb, uFarMix);
+            }
             // (a mouth too small to make out still lets the far side's light through: a new star, where space bends)
             if (uMode < 0.5 && uGlint > 0.0) { float th = length(d - normalize(uP)), pw = max(length(px), 1e-5);
               float gl = uGlint * (exp(-th * th / (pw * pw * 3.0)) + 0.04 * exp(-th / (pw * 5.0))); col += vec3(0.86, 0.92, 1.0) * gl; a = max(a, min(1.0, gl)); }
@@ -2768,6 +2790,8 @@ const Ship = (() => {
         blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       }));
       this.hole.position.copy(_camP); this.hole.visible = false; this.hole.frustumCulled = false; this.hole.renderOrder = 50; sp.add(this.hole);
+      // (which way the world we're bound for will be when we come out: farShot)
+      this.holeW = V(1, 0, 0);
       // coming down out of orbit (see orbit); 0..1: how far we've come in after a jump (arrival)
       this.glide = null; this.arrive = 1; this.inWarp = false;
       // the current height above the surface
@@ -3141,7 +3165,8 @@ const Ship = (() => {
           X.row += n; if (X.row >= H) { X.row = -1; X.ready = true; X.t = 0; }
         }
       }
-      if (X.ready && !X.want) X.fade = Math.min(1, X.fade + dt / 1.5);
+      // (not in a wormhole's throat: the new world's cloud comes in once we're out, as it swells up)
+      if (X.ready && !X.want && !this.inWarp) X.fade = Math.min(1, X.fade + dt / 1.5);
       X.t += dt;
       if (this.wxStorms) this.wxStorms.forEach((s, i) => { this.vturnU.value[i] = s.w * X.t; });
       this.stepLightning(dt);
@@ -3190,6 +3215,7 @@ const Ship = (() => {
       }
     }
     setPlanet(tint, atmo, airless, giant) {
+      this.planetArgs = [tint, atmo, airless, giant];
       this.planetMat.color.set(tint); this.atmo.material.uniforms.tint.value.set(atmo); this.pdU.tint.value.set(atmo); this.plasma.material.uniforms.uAir.value.set(atmo); this.cloudU.uAmb.value.set(atmo);
       // (an airless moon or rock: cratered grey dust, no cloud, no air to glow at the limb or to burn coming down)
       this.airless = !!airless;
@@ -3432,7 +3458,7 @@ const Ship = (() => {
     // A new elliptical orbit: sometimes we swing in close, sometimes the whole world hangs far off like Saturn from a moon.
     // The ship holds its attitude so the planet stays framed in the windshield; our motion around it moves the sun.
     // (byGiant: round one of a giant's moons, which parks higher, so the moon sits small in the glass against the giant)
-    setOrbit(seed, look, byGiant) {
+    setOrbit(seed, look, byGiant, noWeather) {
       const r = new RNG(seed), R = this.R;
       const D = V(1, r.range(0.04, 0.16), r.range(-0.42, -0.1)).normalize();
       const N0 = V(0, 1, 0).sub(D.clone().multiplyScalar(D.y)).normalize();
@@ -3448,7 +3474,7 @@ const Ship = (() => {
       this.orb = { D, N, B: new THREE.Vector3().crossVectors(N, D).normalize(), rp: a * (1 - e), ra: a * (1 + e), period: r.range(600, 840) * 2.5, phase: r.range(0, TAU), sunPhase: r.range(1.2, 2.2), spin: r.range(0.004, 0.009) * 0.85 };
       this.tilt.rotation.set(r.range(-0.35, 0.35), 0, r.range(0.2, 0.55));
       // (and its own weather today: the same seed, the world's own character)
-      if (!look.airless && !look.giant) this.setWeather(seed, typeof SITE_LOOK === 'undefined' ? null : Object.keys(SITE_LOOK).find((k) => SITE_LOOK[k] === look));
+      if (!look.airless && !look.giant && !noWeather) this.setWeather(seed, typeof SITE_LOOK === 'undefined' ? null : Object.keys(SITE_LOOK).find((k) => SITE_LOOK[k] === look));
       // (rings: only round the worlds that have them; never round an airless moon or rock)
       this.ringOwn = !!look.rings && !look.airless; this.ringPlanet = null; this.hold = 0;
       // (the other ship today: lower down, so it goes round faster, coming across the face of the world toward us)
@@ -3551,7 +3577,8 @@ const Ship = (() => {
       const dOrb = dist;
       const nu = 2 * Math.atan2(Math.sqrt(1 + e) * Math.sin(E / 2), Math.sqrt(1 - e) * Math.cos(E / 2));
       // arriving from a jump the world swells up out of the distance (as the gap closes, not the distance: steadily)
-      if (this.arrive < 1) dist *= Math.exp(Math.log(14) * (1 - this.arrive));
+      // (from arriveK times as far off: where the far mouth of the wormhole it came through was, see farShot)
+      if (this.arrive < 1) dist *= Math.exp(Math.log(this.arriveK || 14) * (1 - this.arrive));
       // In orbit the world hangs off to one side of the windshield, and the whole sky (world, sun, stars) turns
       // together when the ship does. Dropping out of a jump nose-on to the world, the ship eases round into its
       // orbit's framing (turn: 1 nose-on, 0 the orbit's framing).
@@ -3678,54 +3705,169 @@ const Ship = (() => {
     // ---------- the wormhole (see buildSpace) ----------
     // a snapshot of the whole sky round the ship, for the wormhole to bend: everything out there as it stands, even
     // what's hidden from the throat, but not the wormhole itself. 0: the sky we're leaving, 1: the one we're bound for
-    // (the second only seen small in the throat and round the mouth behind, so taken coarser)
+    // (the second only seen small in the throat and round the mouth behind, so taken coarser; and without the cloud of
+    // the world we've left, still drawn over the new one until its own is worked out: see stepWeather)
     skyShot(i) {
       const r = R.renderer, U = this.holeU, st = this.stars.material.uniforms, rts = this.holeRT || (this.holeRT = []);
-      // (about as sharp as the screen shows the sky, so what's bent round the mouth isn't blurred or swollen)
-      const px = r.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(R.camera.fov) / 2));
-      if (!rts[i]) {
-        const size = clamp(2 ** Math.floor(Math.log2(px * Math.PI / 2)) >> i, 256, 1024);
-        rts[i] = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
-        rts[i].cam = new THREE.CubeCamera(5, 250000, rts[i]); rts[i].cam.position.copy(_camP);
-      }
+      if (!rts[i]) rts[i] = this.holeCube(this.holeSize() >> i);
       const rt = rts[i];
       if (i === 0) { U.tSky.value = rt.texture; U.uTexel.value = Math.PI / 2 / rt.width; } else U.tFar.value = rt.texture;
-      const keep = [this.hole.visible, this.pgroup.visible, this.ringSky.visible, this.sunCore.material.opacity, st.uFade.value];
+      const X = this.wx, noCloud = i === 1 && (X.want || X.row >= 0);
+      const keep = [this.hole.visible, this.pgroup.visible, this.ringSky.visible, this.sunCore.material.opacity, st.uFade.value, this.clouds.visible, this.pdU.cfade.value];
       this.hole.visible = false; this.pgroup.visible = true; this.ringSky.visible = !!this.ringPlanet; this.sunCore.material.opacity = this.sunVis ?? 1;
-      st.uFade.value = 1; st.uPx.value = Math.min(1, rt.width / (Math.PI / 2) / px);
+      if (noCloud) { this.clouds.visible = false; this.pdU.cfade.value = 0; }
+      st.uFade.value = 1; st.uPx.value = Math.min(1, rt.width / (Math.PI / 2) / this.holePx());
+      try { this.holeSnap(rt, 1); } finally {
+        [this.hole.visible, this.pgroup.visible, this.ringSky.visible, this.sunCore.material.opacity, st.uFade.value, this.clouds.visible, this.pdU.cfade.value] = keep; st.uPx.value = 1;
+      }
+    }
+    // (how many pixels the screen gives a radian of sky; and so a snapshot about as sharp as the screen shows it, so
+    // what's bent round the mouth isn't blurred or swollen)
+    holePx() { return R.renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(R.camera.fov) / 2)); }
+    holeSize() { return clamp(2 ** Math.floor(Math.log2(this.holePx() * Math.PI / 2)), 256, 1024); }
+    holeCube(size) {
+      const rt = new THREE.WebGLCubeRenderTarget(clamp(size, 256, 1024), { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+      rt.cam = new THREE.CubeCamera(5, 250000, rt); rt.cam.position.copy(_camP); return rt;
+    }
+    // (the backdrop into a cube, each face cleared first, to black or (a 0) to nothing: the frame's own clearing is done
+    // by hand)
+    holeSnap(rt, a) {
+      const r = R.renderer, ac = r.autoClear, cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha();
       this.pgroup.updateMatrixWorld(true);
-      // (each face cleared first: the frame's own clearing is done by hand)
-      const ac = r.autoClear, cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha(); r.autoClear = true; r.setClearColor(0x000000, 1);
+      r.autoClear = true; r.setClearColor(0x000000, a);
       try { rt.cam.update(r, R.bgScene); } finally { r.autoClear = ac; r.setClearColor(cc, ca); }
-      [this.hole.visible, this.pgroup.visible, this.ringSky.visible, this.sunCore.material.opacity, st.uFade.value] = keep; st.uPx.value = 1;
+    }
+    // The world we're bound for (o: G.orbitSetup's), for the wormhole to show through its mouth: set up for a moment
+    // in place of this one, straight out ahead the way we'll come out, lit by its own sun, with whatever circles it and
+    // its rings, a snapshot taken of it (with nothing else: not the stars or the sun, which the far sky has of its own
+    // (holeFar), nor its cloud, which isn't worked out until we're there), and this one put back just as it was. It's
+    // taken from where the far mouth is, which is where we'll come out (holeK: how many times further off than our
+    // orbit), near enough that the world shows in the mouth about FAR_R across, but never so near it doesn't swell
+    // up as we brake in.
+    farShot(o, tNow) {
+      const U = this.holeU, pd = this.pdU, sp = this.pgroup.parent, sun = R.bgSun.position.clone();
+      const keep = {
+        pa: this.planetArgs, scar: pd.scar.value.map((v) => v.clone()), cfade: pd.cfade.value, ring: Object.fromEntries(Object.entries(this.ringU).map(([k, u]) => [k, cloneU(u.value)])),
+        orb: this.orb, tilt: this.tilt.rotation.clone(), ringOwn: this.ringOwn, ringPlanet: this.ringPlanet, ringN0: this.ringN0, hold: this.hold, turn: this.turn, glide: this.glide, speckO: this.speckO, arrive: this.arrive, arriveK: this.arriveK,
+        bodiesG: this.bodiesG, bodyRims: this.bodyRims, bodyOrbits: this.bodyOrbits, casters: this.casters, byWorld: this.byWorld, drift: this.drift,
+        vis: sp.children.map((c) => c.visible), speck: this.speck && this.speck.visible, imp: this.imp && this.imp.g.visible,
+      };
+      if (keep.bodiesG) this.pgroup.remove(keep.bodiesG);
+      this.bodiesG = null;
+      try {
+        const L = o.look;
+        this.setPlanet(L.tint, L.atmo, L.airless, L.giant); this.setScars(o.scars);
+        this.setOrbit(o.seed, L, o.byGiant, true); this.setBodies(o.bodies(), o.rings());
+        // (nose-on to it, from where we'll come out)
+        this.turn = 1; this.arrive = 1; this.inWarp = false;
+        this.holeK = this.arriveK = clamp(this.R / Math.sin(FAR_R) / this.orbit(0, tNow).dist, 2, 14);
+        this.arrive = 0; this.orbit(0, tNow);
+        U.uFarSun.value.copy(this.sunDir); this.planet.getWorldPosition(this.holeW).sub(_camP).normalize();
+        for (const c of sp.children) c.visible = c === this.pgroup || (c === this.ringSky && !!this.ringPlanet);
+        this.clouds.visible = false; pd.cfade.value = 0;
+        if (this.speck) this.speck.visible = false;
+        if (this.imp) this.imp.g.visible = false;
+        for (const d of this.drift || []) d.m.visible = false;
+        R.bgSun.position.copy(this.sunDir);
+        const rt = this.holeObjRT || (this.holeObjRT = this.holeCube(Math.min(512, this.holeSize())));
+        this.holeSnap(rt, 0);
+        U.tObj.value = rt.texture; U.uObj.value = 1;
+      } finally {
+        // (and back as we were)
+        const mats = new Set();
+        if (this.bodiesG) {
+          for (const m of this.bodiesG.children) { if (!m.userData.shared) m.geometry.dispose(); mats.add(m.material); }
+          this.pgroup.remove(this.bodiesG);
+        }
+        for (const m of mats) m.dispose();
+        this.bodiesG = keep.bodiesG; if (keep.bodiesG) this.pgroup.add(keep.bodiesG);
+        for (const k of ['bodyRims', 'bodyOrbits', 'casters', 'byWorld', 'drift', 'orb', 'ringOwn', 'ringPlanet', 'ringN0', 'hold', 'turn', 'glide', 'speckO', 'arrive', 'arriveK']) this[k] = keep[k];
+        this.tilt.rotation.copy(keep.tilt);
+        for (const [k, v] of Object.entries(keep.ring)) this.ringU[k].value = restoreU(this.ringU[k].value, v);
+        pd.scar.value.forEach((v, i) => v.copy(keep.scar[i]));
+        if (keep.pa) this.setPlanet(...keep.pa);
+        sp.children.forEach((c, i) => { if (i < keep.vis.length) c.visible = keep.vis[i]; });
+        if (this.speck) this.speck.visible = keep.speck;
+        if (this.imp) this.imp.g.visible = keep.imp;
+        this.orbit(0, tNow); pd.cfade.value = keep.cfade; this.clouds.visible = this.cloudsOn && this.wx.fade > 0;
+        R.bgSun.position.copy(sun);
+      }
     }
     // coming out of the far mouth: it's behind us now, the sky we left in it and the new one bent round it
     holeTurn() {
-      const U = this.holeU, a = U.tSky.value; U.tSky.value = U.tFar.value; U.tFar.value = a; U.uFarMix.value = 1;
+      const U = this.holeU, a = U.tSky.value; U.tSky.value = U.tFar.value; U.tFar.value = a; U.uFarMix.value = 1; U.uObj.value = 0;
       if (this.holeRT) { this.holeRT.reverse(); if (this.holeRT[0]) U.uTexel.value = Math.PI / 2 / this.holeRT[0].width; }
     }
-    holeFree() { if (this.holeRT) { for (const rt of this.holeRT) if (rt) rt.dispose(); this.holeRT = null; } const U = this.holeU; U.tSky.value = U.tFar.value = null; U.uFarMix.value = 0; this.hole.visible = false; }
-    // what's through a mouth from outside: another sky, its stars turned round by seed, with its sun and its galaxy
-    // across it, and in the middle (straight on through, at) a world in look's colours (setPlanet's)
-    holeFar(look, seed, at) {
+    holeFree() {
+      if (this.holeRT) { for (const rt of this.holeRT) if (rt) rt.dispose(); this.holeRT = null; }
+      if (this.holeObjRT) { this.holeObjRT.dispose(); this.holeObjRT = null; }
+      const U = this.holeU; U.tSky.value = U.tFar.value = U.tObj.value = null; U.uFarMix.value = 0; U.uObj.value = 0; this.hole.visible = false;
+    }
+    // what's through a mouth from outside: another sky, its stars turned round by seed, with its sun (where it really
+    // is from where we'll come out: farShot) and its galaxy across it
+    holeFar(seed) {
       const U = this.holeU, r = new RNG(seed), e = new THREE.Euler(r.range(0, TAU), r.range(0, TAU), r.range(0, TAU));
-      U.uFarM.value.setFromMatrix4(new THREE.Matrix4().makeRotationFromEuler(e));
-      U.uFarW.value.copy(at).normalize();
-      // (its sun well off to the right and up a little, so the world shows as a fat crescent clear of the windshield's
-      // middle post; the galaxy slanting across somewhere)
-      const side = U.uFarW.value.clone().cross(V(0, 1, 0)).normalize(), a = r.range(0.7, 1.1);
-      U.uFarSun.value.copy(U.uFarW.value).multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a)).add(V(0, r.range(0.15, 0.45), 0)).normalize();
+      U.uFarM.value.setFromMatrix4(new THREE.Matrix4().makeRotationFromEuler(e)); U.uFarQ.value.identity();
+      U.uFarSun.value.set(0.6, 0.3, 0.75).normalize();
       U.uGal.value.set(r.range(-1, 1), r.range(-1, 1), r.range(-1, 1)).normalize();
-      U.uFarR.value = r.range(0.16, 0.2);
-      U.uFarTint.value.set(look.tint); U.uFarAir.value.set(look.atmo); U.uFarAirless.value = look.airless ? 1 : 0;
     }
     // ---------- screens ----------
-    drawTerminal(lines) {
-      const [c, g] = this.termCanvas;
-      g.fillStyle = '#031006'; g.fillRect(0, 0, 256, 160);
-      g.fillStyle = '#5dff7a'; g.font = '16px "Share Tech Mono", monospace';
-      (lines || ['MERCY OS  v2.31', '----------------', 'TERMINAL READY', '', '> _']).forEach((l, i) => g.fillText(l, 12, 26 + i * 22));
-      for (let y = 0; y < 160; y += 3) { g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(0, y, 256, 1); }
+    // the terminal's own screen (drawn at twice its old size, so it can be read from behind whoever's at it): ready when
+    // nobody is; otherwise whose session it is, what they last ran and everything that came back (its colours and its
+    // buttons, wrapped to the screen, scrolled to where they're reading), and the line they're typing now
+    drawTerminal(st) {
+      const [c, g] = this.termCanvas, W = 512, Hh = 320, X = 20;
+      g.fillStyle = '#031006'; g.fillRect(0, 0, W, Hh);
+      g.fillStyle = '#5dff7a'; g.textBaseline = 'alphabetic'; g.textAlign = 'left';
+      const fit = (t, n) => (t.length > n ? t.slice(0, n - 1) + '~' : t);
+      if (!st) {
+        g.font = '32px "Share Tech Mono", monospace';
+        ['MERCY OS  v2.31', '----------------', 'TERMINAL READY', '', '> _'].forEach((l, i) => g.fillText(l, 24, 52 + i * 44));
+      } else {
+        const p = G.players.get(st.pid), who = p ? String(p.name || 'CREW').toUpperCase() : 'CREW';
+        g.font = '22px "Share Tech Mono", monospace'; g.fillText('MERCY OS v2.31', X, 30);
+        g.fillStyle = '#9dffb0'; g.textAlign = 'right'; g.fillText(fit('USER ' + who, 18), W - X, 30); g.textAlign = 'left';
+        g.fillStyle = '#2f9a48'; g.fillRect(X, 40, W - 2 * X, 2);
+        let y = 66;
+        if (st.cmd) { g.fillStyle = '#c8ffd2'; g.font = '22px "Share Tech Mono", monospace'; g.fillText(fit('> ' + st.cmd.toUpperCase(), 40), X, y); y += 8; }
+        // (each line as its pieces, wrapped into rows a screen wide; where each line's first row is, to scroll to it)
+        g.font = '16px "Share Tech Mono", monospace';
+        const cw = g.measureText('M').width, N = Math.floor((W - 2 * X - 14) / cw), LH = 19;
+        const rows = [], first = [];
+        for (const l of st.lines || []) {
+          const segs = typeof l === 'string' ? [{ t: l }] : l.segs ? l.segs : [l];
+          first.push(rows.length); let row = [], n = 0;
+          for (const sg of segs) {
+            let t = String(sg.t || '');
+            while (t.length) {
+              if (n >= N) { rows.push(row); row = []; n = 0; }
+              let k = Math.min(t.length, N - n);
+              if (k < t.length) { const sp = t.lastIndexOf(' ', k); if (sp > 0 && sp >= k - 16) k = sp + 1; }
+              row.push({ t: t.slice(0, k), c: sg.c, b: !!sg.cmd }); n += k; t = t.slice(k);
+              if (t.length) { rows.push(row); row = []; n = 0; }
+            }
+          }
+          rows.push(row);
+        }
+        const y0 = y + 4, y1 = Hh - 64, fitRows = Math.floor((y1 - y0) / LH), r0 = Math.min(first[st.top | 0] ?? 0, Math.max(0, rows.length - fitRows));
+        const col = { hi: '#c8ffd2', dim: '#2f9a48', bad: '#ff7a52', btn: '#9dffb0' };
+        if (!rows.length && !st.cmd) { g.fillStyle = '#2f9a48'; g.fillText('USER SESSION ACTIVE', X, y0 + LH); }
+        for (let i = 0; i < fitRows && r0 + i < rows.length; i++) {
+          let x = X; const ry = y0 + (i + 1) * LH - 4;
+          for (const sg of rows[r0 + i]) {
+            const w = sg.t.length * cw; g.fillStyle = col[sg.c] || '#5dff7a';
+            if (sg.b && sg.c === 'btn') { g.strokeStyle = 'rgba(120,255,120,.45)'; g.lineWidth = 1; g.strokeRect(x - 1.5, ry - 14, w + 3, 18); }
+            g.fillText(sg.t, x, ry); x += w;
+          }
+        }
+        // (marks that there's more above or below where they're reading)
+        g.fillStyle = '#9dffb0';
+        if (r0 > 0) g.fillText('\u25B2', W - X - 8, y0 + 14);
+        if (r0 + fitRows < rows.length) g.fillText('\u25BC', W - X - 8, y1 - 4);
+        g.fillStyle = '#2f9a48'; g.fillRect(X, Hh - 56, W - 2 * X, 2);
+        g.fillStyle = '#c8ffd2'; g.font = '26px "Share Tech Mono", monospace'; g.fillText(fit('> ' + (st.typing || '').toUpperCase() + '_', 32), X, Hh - 20);
+      }
+      for (let y = 0; y < Hh; y += 4) { g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(0, y, W, 2); }
       this.termTex.needsUpdate = true;
     }
     drawMonitor(run) {

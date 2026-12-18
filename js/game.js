@@ -230,7 +230,7 @@ const SEC_PER_MIN = 2;
 const SPAWN_HOME = { crawler: ['machine', 'boiler', 'storage'], roach: ['storage', 'boiler', 'machine', 'lockers'], sister: ['morgue', 'lab', 'lockers', 'office'], mannequin: ['storage', 'morgue', 'lockers', 'office'], leech: ['boiler', 'machine', 'storage'] };
 const HUNTING = new Set(['charge', 'chase', 'hunt', 'drawn', 'drag']);
 const SELL_RATE = [1.0, 0.85, 0.7, 0.5];
-const PROTO = 22;
+const PROTO = 23;
 // the ship's flights between orbit and the ground (seconds, metres)
 const FLY = {
   landDur: 12, landH: 300, landRun: 190, // powered descent: from this high, this far back along the approach
@@ -250,6 +250,7 @@ const FLY = {
 // sunUp over the ground under it; starting deep on the night side, only just up)
 const ENTRY = { turn0: 0.4, burn: 6.5, drop: 7, air: 27, white: 35, site: 35.2, hAir: 0.07, hEnd: 0.02, trip: 1.3, tripMax: 1.75, sunUp: 0.65 };
 const _shQ = new THREE.Quaternion(), _rq2b = new THREE.Quaternion(), _lampP = new THREE.Vector3(), _fxA = new THREE.Vector3(), _fxD = new THREE.Vector3(), _fxV = new THREE.Vector3(), _rainV = new THREE.Vector3(), _rainP = new THREE.Vector3(), _boltA = new THREE.Vector3();
+const _holeM = new THREE.Matrix4(), _holeQ = new THREE.Quaternion(), _holeI = new THREE.Quaternion(), _holeC = new THREE.Vector3();
 const _orange = new THREE.Color(), _ahead = new THREE.Vector3(), _air = new THREE.Color(), _smokeCol = new THREE.Color(), _peekV = new THREE.Vector3(), _noGlow = new THREE.Color(0, 0, 0), _eyeAt = new THREE.Vector3();
 // a hyperjump to another world, through a wormhole: the drive winds up and the mouth opens ahead, the ship goes in
 // (punch), comes out of the far one (drop), brakes into orbit
@@ -266,6 +267,9 @@ const G = {
   dir: { t: 20, light: 0, beat: 0 }, now: 0,
   marks: [], flight: null, fp: null, shipM: new THREE.Matrix4(), shipQ: new THREE.Quaternion(), shipMoved: false,
   simCam: new THREE.Object3D(),
+  // the ship's terminal: who's at it (one at a time), what they last ran and what came back, and what they're typing
+  // (drawn on its screen for everyone to read over their shoulder)
+  term: { pid: null, cmd: '', lines: [], typing: '', top: 0 },
 
   // ======================= setup =======================
   init() {
@@ -292,7 +296,7 @@ const G = {
     for (const it of [...G.items.values()]) G.removeItem(it.id);
     for (const p of G.players.values()) if (p.avatar) p.avatar.dispose();
     for (const c of G.corpses) c.dispose();
-    G.players.clear(); G.items.clear(); G.monsters.clear(); G.corpses = []; G.myBody = null; Bots.reset();
+    G.players.clear(); G.items.clear(); G.term = { pid: null, cmd: '', lines: [], typing: '', top: 0 }; G.monsters.clear(); G.corpses = []; G.myBody = null; Bots.reset();
     G.noises = []; G.timers = []; G.grenades = []; G.round = null; G.leechOn = null; G.seq = null; G.flicker = 0;
     G.ship.setDoor(false); G.ship.door.t = 0;
     G.flight = null; G.updateFlight(0); G.ship.setLanded(false); SFX.setThrust(0, true, 0);
@@ -582,11 +586,19 @@ const G = {
     CrewCam.setView(r.mon || 0);
     for (const p of G.players.values()) { const n = r.upgrades.belt ? 5 : 4; while (p.slots.length < n) p.slots.push(null); }
     if (G.jumping) return;   // (mid-jump: the new world appears when the ship drops out)
-    const look = SITE_LOOK[r.route] || SITE_LOOK.ashgrove; G.ship.setPlanet(look.tint, look.atmo, look.airless, look.giant);
-    G.ship.setScars((r.scars || []).filter((s) => s.site === r.route));
-    // each day / destination gets its own orbit (deterministic, so every crewmate sees the same sky)
-    const oseed = (r.day * 7919 + r.cycle * 104729 + [...r.route].reduce((s, c) => s + c.charCodeAt(0) * 31, 0)) >>> 0;
-    if (G.orbitSeed !== oseed) { G.orbitSeed = oseed; G.ship.setOrbit(oseed, look, !!(SITES[r.route].bonus && SITE_LOOK[SITES[r.route].bonus].giant)); G.ship.setBodies(G.bodiesAround(r.route), ringsToday(SITES[r.route].bonus || r.route, r)); }
+    const o = G.orbitSetup(r.route), look = o.look; G.ship.setPlanet(look.tint, look.atmo, look.airless, look.giant);
+    G.ship.setScars(o.scars);
+    if (G.orbitSeed !== o.seed) { G.orbitSeed = o.seed; G.ship.setOrbit(o.seed, look, o.byGiant); G.ship.setBodies(o.bodies(), o.rings()); }
+  },
+  // what the view from orbit round a world is made of today: its look, its fresh craters, its orbit (each day and
+  // destination its own, from seed: deterministic, so every crewmate sees the same sky), what circles it and its rings
+  orbitSetup(route) {
+    const r = G.run, s = SITES[route] || SITES.ashgrove;
+    return {
+      look: SITE_LOOK[route] || SITE_LOOK.ashgrove, scars: (r.scars || []).filter((x) => x.site === route),
+      seed: (r.day * 7919 + r.cycle * 104729 + [...route].reduce((h, c) => h + c.charCodeAt(0) * 31, 0)) >>> 0,
+      byGiant: !!(s.bonus && SITE_LOOK[s.bonus].giant), bodies: () => G.bodiesAround(route), rings: () => ringsToday(s.bonus || route, r),
+    };
   },
   // the sun just peeking out past the edge of what's eclipsing it: a flare where it is on screen (k 0..1)
   sunPeek(k, dir) {
@@ -699,6 +711,7 @@ const G = {
       robot: G.robot ? { t: G.robot.t, items: G.robot.items } : null,
       pods: Pods.serialize(),
       rover: Rover.owned ? Rover.serialize() : null,
+      term: G.term.pid != null ? G.term : null,
     };
   },
   applyFullState(s) {
@@ -737,6 +750,7 @@ const G = {
     for (const p of s.pods || []) Pods.spawn(p);
     G.applyRunVisuals();
     if (s.rover) Rover.apply(s.rover);
+    if (s.term) G.EV.termScr(s.term);
     const me = G.me();
     if (me) {
       if (me.alive) G.spawnInShip(me, G.localId);
@@ -853,6 +867,20 @@ const G = {
   },
   EV: {
     join(e) { G.addPlayer(e.p); },
+    // someone sat down at the terminal, typed, ran something, or got up: its screen shows it to everyone
+    termScr(e) {
+      G.term = { pid: e.pid ?? null, cmd: e.cmd || '', lines: e.lines || [], typing: e.typing || '', top: e.top || 0 };
+      G.ship.drawTerminal(G.term.pid == null ? null : G.term);
+      if (e.pid === G.localId && !HUD.termOpen && e.open) HUD.openTerminal();
+      else if (e.pid !== G.localId && HUD.termOpen) HUD.closeTerminal(true);
+    },
+    // (and as they type, or scroll through what came back)
+    termLive(e) {
+      if (G.term.pid == null || G.term.pid !== e.pid) return;
+      if (e.typing != null) G.term.typing = e.typing;
+      if (e.top != null) G.term.top = e.top;
+      G.ship.drawTerminal(G.term);
+    },
     leave(e) { const p = G.players.get(e.id); if (p) HUD.chat('', p.name + ' left the crew.', 'sys'); G.removePlayer(e.id); },
     peers(e) { Voice.connect(e.list); },
     run(e) { G.run = e.run; G.applyRunVisuals(); },
@@ -1370,7 +1398,18 @@ const G = {
         else if (G.mode === 'site') G.hostDepart('lever');
         break;
       }
-      case 'term': G.hostTerminal(pid, String(r.cmd || '').slice(0, 60)); break;
+      case 'term': if (G.term.pid == null || G.term.pid === pid) G.hostTerminal(pid, String(r.cmd || '').slice(0, 60)); break;
+      // (the terminal takes one at a time: whoever's at it has it until they get up)
+      case 'termOpen': {
+        if (!p.alive || p.zone !== 'out' || at.distanceTo(G.ship.termPos) > 3) return;
+        if (G.term.pid != null && G.term.pid !== pid) return;
+        G.emit({ e: 'termScr', pid, open: true, cmd: '', lines: [], typing: '' });
+        break;
+      }
+      case 'termClose': if (G.term.pid === pid) G.emit({ e: 'termScr', pid: null }); break;
+      case 'termType': if (G.term.pid === pid) G.emit({ e: 'termLive', pid, typing: String(r.text || '').slice(0, 40) }); break;
+      case 'termScroll': if (G.term.pid === pid) G.emit({ e: 'termLive', pid, top: clamp(r.top | 0, 0, Math.max(0, G.term.lines.length - 1)) }); break;
+      case 'termHome': if (G.term.pid === pid) G.emit({ e: 'termScr', pid, cmd: '', lines: [], typing: '' }); break;
       // (a line starting with / is a command, not something said out loud)
       case 'chat': if (String(r.text || '').startsWith('/')) Bots.command(pid, String(r.text).slice(0, 60)); else G.emit({ e: 'chat', pid, text: String(r.text || '').slice(0, 120), radio: !!r.radio && p.alive && G.hasItem(pid, 'walkie') }); break;
       case 'struggle': {
@@ -2235,6 +2274,7 @@ const G = {
         L('COMMANDS', 'hi');
         L('  STORE            - tools & ship upgrades', '', 'store');
         L('  BUY <ITEM> [N]   - purchase (delivered to ship)', '', 'store');
+        L('  INFO <ITEM>      - what a tool or upgrade does', '', 'store');
         L('  SITES            - list salvage sites', '', 'sites');
         L('  ROUTE <SITE>     - plot a course (then pull the JUMP lever)', '', 'sites');
         L('  SELL             - sell all scrap aboard (in orbit)', '', 'sell');
@@ -2257,6 +2297,8 @@ const G = {
       }
       case 'info': {
         const q = norm(parts.slice(1).join(''));
+        // (INFO on its own named nothing: it used to answer with the first thing in the store)
+        if (!q) { L('INFO ON WHAT? Try STORE.', 'bad'); break; }
         const tool = SHOP_TOOLS.find((k) => k === q || norm(ITEMS[k].name).startsWith(q) || k.startsWith(q));
         const up = Object.keys(UPGRADES).find((k) => k === q || norm(UPGRADES[k].name).startsWith(q) || k.startsWith(q));
         if (tool) { L(ITEMS[tool].name.toUpperCase() + '  —  $' + ITEMS[tool].price, 'hi'); L(ITEMS[tool].desc); L('Weight: ' + ITEMS[tool].weight + ' kg' + (ITEMS[tool].battery ? '   ·   battery powered' : '')); out.push({ segs: [{ t: '[ BUY ONE ]', cmd: 'buy ' + tool, c: 'btn' }, { t: '   ' }, { t: '[ BACK TO STORE ]', cmd: 'store', c: 'btn dim' }] }); }
@@ -2299,16 +2341,16 @@ const G = {
         L('SALVAGE SITES', 'hi');
         for (const k in SITES) {
           const s = SITES[k]; if (s.bonus) continue;
-          L(`  ${s.name.padEnd(16)} RISK: ${s.risk.padEnd(8)} ${s.cost ? 'ROUTE $' + s.cost : 'FREE'}${run.route === k ? '   << HERE' : run.course === k ? '   << COURSE' : ''}`, run.route === k || run.course === k ? 'hi' : '', 'route ' + k); L('     ' + s.desc, 'dim');
+          L(`  ${s.name.padEnd(18)} RISK: ${s.risk.padEnd(8)} ${s.cost ? 'ROUTE $' + s.cost : 'FREE'}${run.route === k ? '   << HERE' : run.course === k ? '   << COURSE' : ''}`, run.route === k || run.course === k ? 'hi' : '', 'route ' + k); L('     ' + s.desc, 'dim');
           // (a giant's moons, under it: open every day, a free hop from one to the next)
           if (s.giant) for (const b of BODIES[k]) { const m = SITES[b.key], here = run.route === b.key ? '   << HERE' : run.course === b.key ? '   << COURSE' : '';
-            L(`    ${m.name.padEnd(14)} RISK: ${m.risk.padEnd(8)} ${b.kind === 'rock' ? 'MOONLET' : 'MOON'}${here}`, here ? 'hi' : '', 'route ' + b.key); L('       ' + m.desc + ' NO AIR, LIGHT GRAVITY.', 'dim'); }
+            L(`    ${m.name.padEnd(16)} RISK: ${m.risk.padEnd(8)} ${b.kind === 'rock' ? 'MOONLET' : 'MOON'}${here}`, here ? 'hi' : '', 'route ' + b.key); L('       ' + m.desc + ' NO AIR, LIGHT GRAVITY.', 'dim'); }
         }
         // (and today's beacon, if one of the bodies round here is showing one)
         { const sig = G.signal(run);
           if (sig) { const s = SITES[sig], home = SITES[s.bonus];
             L(''); L('BEACON  ·  TODAY ONLY', 'hi');
-            L(`  ${s.name.padEnd(16)} RISK: ${s.risk.padEnd(8)} BONUS${run.route === sig ? '   << HERE' : run.course === sig ? '   << COURSE' : ''}`, run.route === sig || run.course === sig ? 'hi' : '', 'route ' + sig);
+            L(`  ${s.name.padEnd(18)} RISK: ${s.risk.padEnd(8)} BONUS${run.route === sig ? '   << HERE' : run.course === sig ? '   << COURSE' : ''}`, run.route === sig || run.course === sig ? 'hi' : '', 'route ' + sig);
             L(`     ${s.biome === 'rock' ? 'A rock' : 'The moon'} off ${home.name}: a short hop from there. ${s.desc}`, 'dim');
             L('     NO AIR, LIGHT GRAVITY', 'dim');
           } }
@@ -2383,6 +2425,8 @@ const G = {
       }
     }
     G.sendTo(pid, { t: 'term', lines: out });
+    // (and on the screen itself, all of it, for whoever's looking over their shoulder; it follows their scrolling)
+    if (G.term.pid === pid) G.emit({ e: 'termScr', pid, cmd: cmd.slice(0, 30), lines: out.slice(0, 120), typing: '' });
   },
   // whoever was at the rover's console lets go of it; whoever was carrying it drops it where they stand
   hostRoverRelease(p) {
@@ -2402,6 +2446,8 @@ const G = {
     G.emit({ e: 'peers', list: [...G.players.values()].map((q) => q.peerId).filter(Boolean) });
   },
   hostTick(dt) {
+    // whoever had the terminal and has walked off, died or gone lets go of it
+    if (G.term.pid != null) { const p = G.players.get(G.term.pid); if (!p || !p.alive || p.zone !== 'out' || p.pos.distanceTo(G.ship.termPos) > 3.5) G.emit({ e: 'termScr', pid: null }); }
     // the roof hatch swings itself shut once it mayn't be open (the shutters coming down for the burn out of the air)
     if (G.ship.roofLid.open && !G.roofOpen()) G.emit({ e: 'roofLid', open: false });
     // The marsh water only slows you while you wade; over your head it drowns you
@@ -3008,7 +3054,7 @@ const G = {
       if (G.ext && (G.mode === 'site' || G.mode === 'leaving')) for (const o of G.ext.interact) out.push({ kind: 'enter', ref: o, x: o.x, y: o.y, z: o.z, r: o.r, label: o.which === 'fire' ? 'Enter facility (fire exit)' : 'Enter facility' });
       for (const o of G.ship.interact) {
         let label = '';
-        if (o.kind === 'terminal') label = 'Use terminal';
+        if (o.kind === 'terminal') { const u = G.term.pid != null && G.term.pid !== G.localId && G.players.get(G.term.pid); label = u ? u.name + ' is on the terminal' : 'Use terminal'; }
         if (o.kind === 'monitor') label = o.act === 'radar' ? 'Radar sweep' : o.act === 'next' ? 'Next view' : 'Previous view';
         const armed = G.now - G.leverConfirm < 4000;
         if (o.kind === 'lever' && (G.flight || G.robot || G.seq || G.mode === 'leaving' || G.mode === 'landing')) continue;
@@ -3064,7 +3110,7 @@ const G = {
         G.teleport('in', ex.spawn.x, FAC_Y0, ex.spawn.z, ex.spawn.yaw);
         break;
       }
-      case 'terminal': HUD.openTerminal(); break;
+      case 'terminal': if (G.term.pid == null || G.term.pid === G.localId) G.request({ a: 'termOpen' }); break;
       case 'monitor': SFX.play('click', new THREE.Vector3(t.ref.x, t.ref.y, t.ref.z), { vol: 0.8 }); G.request({ a: 'monitor', act: t.ref.act }); break;
       case 'seat': Player.sit(t.ref); break;
       case 'idoor': G.request({ a: 'idoor' }); break;
@@ -3435,7 +3481,9 @@ const G = {
       // the distance as the ship brakes into orbit round it; the mouth behind shrinks away to nothing
       const J = JUMP, t = s.t, H = S.holeU, A = HOLE.a;
       // (first, a snapshot of the sky as it stands, for the mouth to bend; through it, the sky we're bound for)
-      if (!s.shot) { s.shot = true; S.holeShot = 0; S.holeFar(SITE_LOOK[s.to] || SITE_LOOK.ashgrove, s.seed, _ahead.set(1, 0, 0)); H.uMode.value = 0; H.uL.value.set(HOLE.L, 0); H.uFarMix.value = 0; }
+      // (and on the next frame, one of the world we're bound for, for the mouth to show it: farShot)
+      if (!s.shot) { s.shot = true; S.holeShot = 0; S.holeFar(s.seed); H.uMode.value = 0; H.uL.value.set(HOLE.L, 0); H.uFarMix.value = 0; H.uObj.value = 0; S.holeK = null; }
+      else if (!s.objShot) { s.objShot = true; S.holeObj = G.orbitSetup(s.to); }
       if (t < J.punch) {
         const u = t / J.punch; G.fovAdd = -5 * u * u; Player.addShake(0.05 + 0.3 * u * u);
         // a pinprick, a new star where space starts to bend; then, in a blink, the mouth, a ball as wide as a hand at
@@ -3446,6 +3494,8 @@ const G = {
         // (a little off to the right of the nose and up, clear of the windshield's middle post, till the ship swings
         // in at it)
         S.hole.visible = pin > 0; H.uK.value = 1; H.uA.value = Math.max(a, 0.02); H.uP.value.set(1, 0.06 * (1 - rush), 0.14 * (1 - rush)).setLength(D);
+        // (the world we're bound for straight through the middle of it)
+        H.uFarQ.value.setFromMatrix4(_holeM.makeRotationFromQuaternion(_holeQ.setFromUnitVectors(_holeC.copy(H.uP.value).normalize(), S.holeW)));
         H.uGlint.value = (3 + 1.5 * Math.sin(t * 37) * Math.sin(t * 23)) * pin * (1 - sstep(0.0, 0.6, open));
         if (!s.opened && open > 0) { s.opened = true; Player.addShake(0.35); }
         R.fx.warp = 0.12 * rush;
@@ -3456,13 +3506,16 @@ const G = {
           // which the far end of the throat comes to show as it comes up)
           s.punched = true; R.fx.flash = Math.max(R.fx.flash, 0.12); SFX.play('warp_in', null, { vol: 1 });
           S.inWarp = true; H.uMode.value = 1; H.uGlint.value = 0; H.uP.value.set(1, 0, 0);
-          G.jumping = false; G.applyRunVisuals(); G.jumping = true; S.arrive = 0; S.turn = 1; S.holeShot = 1;
+          G.jumping = false; G.applyRunVisuals(); G.jumping = true; S.arrive = 0; S.arriveK = S.holeK || 14; S.turn = 1; S.holeShot = 1;
         }
         // (the throat: the far end drawing away down it as the ship goes in, then the window ahead opening out as it
         // comes up, ours behind closing up, and between them the sky wound round the walls in rings that slide back
         // past)
         const u = (t - J.punch) / (J.drop - J.punch), go = sstep(0.08, 1, u), deep = sstep(0, 0.12, u);
         H.uL.value.set(lerp(HOLE.L, HOLE.Lin, deep) * (1 - go), HOLE.Lin * sstep(0, 0.9, u)); H.uFarMix.value = sstep(0.55, 0.97, u);
+        // (the world we're bound for straight down the middle at first, settling to where it really is from where we'll
+        // come out)
+        H.uFarQ.value.setFromMatrix4(_holeM.makeRotationFromQuaternion(_holeQ.setFromUnitVectors(_holeC.set(1, 0, 0), S.holeW).slerp(_holeI, sstep(0.1, 0.5, u))));
         G.fovAdd = 8 * Math.sin(Math.PI * Math.min(1, u * 1.2)); Player.addShake(0.2 + 0.1 * Math.sin(Math.PI * u));
         S.stars.material.uniforms.uFade.value = 0;
         R.fx.warp = 0.1 + 0.05 * Math.sin(t * 3.1);
@@ -3476,8 +3529,8 @@ const G = {
         const u = (t - J.drop) / (J.end - J.drop), b = t - J.drop;
         G.fovAdd = 8 * (1 - sstep(0, 0.4, b)); Player.addShake(0.25 * (1 - u));
         S.stars.material.uniforms.uFade.value = 1;
-        // (it drops out a long way off, the world small, and brakes the whole way in, the world swelling slower and
-        // slower until it fills the glass)
+        // (it drops out where the far mouth was, a long way off, the world just as it showed through it, and brakes the
+        // whole way in, the world swelling slower and slower until it fills the glass)
         S.arrive = 1 - Math.pow(1 - Math.min(1, u * 1.05), 2.2);
         // (the mouth falls away behind and shrinks to a point, its last light a star going out)
         const shut = sstep(0.15, 0.9, b), a = A * (1 - shut) * (1 + 0.04 * Math.sin(b * 9));
@@ -3687,6 +3740,8 @@ const G = {
       R.bgSun.position.copy(sd.dir); R.bgSun.target.position.set(0, 0, 0);
       // (the sky as it stands now, for a wormhole to bend)
       if (G.ship.holeShot != null) { G.ship.skyShot(G.ship.holeShot); G.ship.holeShot = null; }
+      // (and the world it's bound for, for it to show through it; should that fail, its far sky still shows without it)
+      if (G.ship.holeObj) { const o = G.ship.holeObj; G.ship.holeObj = null; try { G.ship.farShot(o, G.orbitT); } catch (err) { console.warn('farShot', err); } }
       scene.background.set(0x000000); scene.fog.density = 0.0004; scene.fog.color.set(0x000000);
       const look = SITE_LOOK[G.run.route] || SITE_LOOK.ashgrove;
       R.hemi.intensity = 0.32; R.hemi.color.set(0x2a3448); R.hemi.groundColor.set(look.tint).multiplyScalar(0.5);

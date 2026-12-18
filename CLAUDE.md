@@ -59,7 +59,9 @@ Keep that file current when gameplay changes.
   - Canvas textures live in `textures.js` (`TEX.get(name)`; `TEX.normal()` derives relief). Every texture follows the
     resolution setting's tier (`QS`: 1, 1, 2, 2, 3 pixels per drawing unit; `TEX.tier()`): builders draw with `CQ`, and
     anything drawn elsewhere (signs, labels, papers, item faces, grass sheets) goes through `TEX.drawn(w, h, draw)`,
-    so `TEX.retier` redraws it when the setting changes. Only live screens (terminal, monitor, crew cams, readouts) and
+    so `TEX.retier` redraws it when the setting changes. A redrawn picture is a new size, and the card's copy of a
+    texture can't change size, so retier gives each a fresh `THREE.Source` (and moves every material holding it, clones
+    included, onto it via `MATS.each` and the scene); never just swap `t.image` on a texture that's already been drawn. Only live screens (terminal, monitor, crew cams, readouts) and
     the per-pixel planet, cloud and ring maps keep their own sizes.
   - Shared materials are `MATS.get(name)` / `MATS.rep` / `MATS.aged`.
   - Flat-coloured materials wear a wear layer instead of a stretched texture: `MATS.wear(mat, { kind, k, bare, s, edge })`
@@ -118,8 +120,13 @@ Keep that file current when gameplay changes.
   dome round the eye: each line of sight is bent round the mouth (`uMode` 0, outside) or wound down the throat (`uMode` 1,
   inside) and looked up in a cube snapshot of the sky (`skyShot`: 0 the sky we're leaving, at the lever; 1 the one we're
   bound for, taken as the ship goes in, which is when that world is set up, hidden by `inWarp`). What's through the mouth
-  from outside is the shader's own sky (`farSky`, set up by `holeFar`), fading into snapshot 1 as the far end comes up.
-  The snapshots are freed when it's over (`holeFree`).
+  is the shader's own sky (`farSky`: stars and galaxy from `holeFar`, the real sun's direction) with the destination
+  itself over it (`tObj`), fading into snapshot 1 as the far end comes up. `tObj` comes from `farShot`, on the lever's
+  second frame: it sets the destination up in place of this world (`G.orbitSetup`, as `applyRunVisuals` would, but
+  without its weather), takes it alone (world, moons, rings; no stars, sun or cloud) from where the far mouth is, and
+  puts everything back. The ship then drops out there (`arriveK`: how many times its orbit's distance), so the world
+  through the mouth, at the exit and on arrival are one view. Anything new that `setOrbit` / `setBodies` / `setPlanet`
+  change has to be kept and restored there too. The snapshots are freed when it's over (`holeFree`).
 - **Orbits are per day** (`orbitsToday`): the orbit view (`bodiesAround`) and each landing's sky (`G.skyToday`) read the
   same numbers, so they always agree. The orbit view draws moons nearer the world than they are, so their shadows are
   reckoned out along the line of sight at their real distance (`uLift` in `setBodies`), and they hide the rings without

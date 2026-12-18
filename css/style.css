@@ -140,6 +140,8 @@ canvas#view { position: fixed; inset: 0; width: 100vw; height: 100vh; height: va
 #bars i { position: fixed; left: 0; right: 0; height: 0; background: #000; transition: height .9s ease; z-index: 5; }
 #bars i:first-child { top: 0; } #bars i:last-child { bottom: calc(100% - var(--app-h, 100%)); }
 #bars.on i { height: 11vh; }
+/* (dead and watching the others: your own hands, pockets and crosshair are gone, and nothing sits over the words) */
+#hud.spec #crosshair, #hud.spec #hold, #hud.spec #slots, #hud.spec #stamina, #hud.spec #weight, #hud.spec #prompt, #hud.spec #iteminfo, #hud.spec #tracker { display: none; }
 #hud.cine #crosshair, #hud.cine #hold, #hud.cine #slots, #hud.cine #stamina, #hud.cine #weight, #hud.cine #prompt, #hud.cine #iteminfo, #hud.cine #visor, #hud.cine #tracker { opacity: 0; transition: opacity .4s; }
 #voiceind { position: absolute; left: 30px; bottom: 110px; font-size: 18px; color: #b6ffb0; }
 /* driving the rover: you're looking down its camera (scanlines, the corners of the frame, its readout) */
@@ -304,7 +306,7 @@ body.touch #voiceind { bottom: auto; top: calc(60px + env(safe-area-inset-top));
   .slot { width: 52px; height: 52px; font-size: 12px; line-height: 11px; }
   .slot svg { width: 28px; height: 28px; } .slot .nm { font-size: 10px; bottom: 5px; } .slot .num { font-size: 11px; }
   #slots { bottom: 10px; gap: 6px; }
-  #stamina { bottom: 70px; } #iteminfo { bottom: 68px; font-size: 17px; } #weight { bottom: 0; font-size: 12px; }
+  #stamina { bottom: 70px; } #iteminfo { bottom: 68px; font-size: 17px; } /* (beside the pockets, on the empty side, not under them or over what you hold) */ #weight { bottom: 28px; left: calc(50% - 150px); transform: translateX(-100%); font-size: 12px; white-space: nowrap; }
   #prompt { font-size: 19px; top: calc(50% + 24px); } #prompt .key { line-height: 16px; }
   #noticetitle { font-size: 34px; letter-spacing: 4px; } #noticesub { font-size: 17px; }
   #toast { top: 46px; font-size: 18px; }

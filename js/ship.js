@@ -1227,7 +1227,7 @@ const Ship = (() => {
         for (const kx of [0.3, 0.38]) { const k = mm(new THREE.CylinderGeometry(0.018, 0.018, 0.02, 12), MATS.get('darkmetal'), kx, -0.345, 0.045); k.rotation.x = Math.PI / 2; }
         mm(new THREE.BoxGeometry(0.014, 0.014, 0.01), this.cm.glowGreen, 0.43, -0.345, 0.04);
         { const pl = mm(new THREE.PlaneGeometry(0.2, 0.045), new THREE.MeshStandardMaterial({ map: TEX.sign('MERCY  T-400', { w: 256, h: 56, size: 30, bg: '#2a2824', fg: '#c9b88a', border: false }), roughness: 0.6 }), -0.32, -0.345, 0.038); pl.castShadow = false; }
-        this.termCanvas = TEX.canvas(256, 160);
+        this.termCanvas = TEX.canvas(512, 320);
         this.termTex = new THREE.CanvasTexture(this.termCanvas[0]); this.termTex.colorSpace = THREE.SRGBColorSpace;
         { const scr = mm(new THREE.PlaneGeometry(0.88, 0.55), new THREE.MeshBasicMaterial({ map: this.termTex }), 0, -0.005, 0.012); scr.castShadow = false; }
         this.pb('darkmetal', 0.1, 0.16, 0.1, 2.65, top + 0.08, -3.7); this.pb('darkmetal', 0.38, 0.025, 0.3, 2.65, top + 0.0125, -3.7);
@@ -1583,39 +1583,49 @@ const Ship = (() => {
       blanket(-1, -7.05, 3.5, [-2.2, -5.0]);
       blanket(1, -7.05, AIRLOCK.x0, [-5.8]);
       blanket(1, AIRLOCK.x1, 3.5, [2.5]);
-      // cobwebs up in the corners, under the pipes where no broom reaches: grey with dust, catching the light (the bay's
-      // back corners and the bulkhead's, and up in the airlock)
+      // cobwebs up in the corners, under the pipes where no broom reaches (the bay's back corners and the bulkhead's, and
+      // by the airlock): real threads, each strung between the two walls with its hub pulled out of the corner, so the
+      // web is a shallow sagging funnel and not a picture of one; a ragged spiral, a few broken strands hanging off it.
+      // They're kept between the wall and the pipe that runs along it
       {
-        const tex = TEX.drawn(256, 256, (g) => { const r = new RNG(4127), hx = 124, hy = 96;
-        g.strokeStyle = 'rgba(240,236,228,0.85)'; g.lineWidth = 1.2; g.lineCap = 'round';
-        // (the spokes out to the walls and the top; the bottom edge hangs free, a looser frame thread across it)
-        const sp = [];
-        for (let i = 0; i < 13; i++) { const a = -Math.PI + (i + r.range(-0.3, 0.3)) * (TAU / 13), dx = Math.cos(a), dy = Math.sin(a), k = Math.min(dx ? (dx > 0 ? 254 - hx : hx - 2) / Math.abs(dx) : 1e9, dy ? (dy > 0 ? (226 - hy) * 0.8 : hy - 2) / Math.abs(dy) : 1e9); sp.push([a, k]); }
-        for (const [a, k] of sp) { g.beginPath(); g.moveTo(hx, hy); g.lineTo(hx + Math.cos(a) * k, hy + Math.sin(a) * k); g.stroke(); }
-        // (the spiral, each turn sagging in a little between the spokes, and broken here and there)
-        for (let rr = 7; rr < 150; rr += r.range(6.5, 9.5)) for (let i = 0; i < sp.length; i++) {
-          const [a0, k0] = sp[i], [a1, k1] = sp[(i + 1) % sp.length]; if (rr > Math.min(k0, k1) - 3 || r.chance(0.12)) continue;
-          const am = (a0 + a1 + (a1 < a0 ? TAU : 0)) / 2;
-          g.beginPath(); g.moveTo(hx + Math.cos(a0) * rr, hy + Math.sin(a0) * rr); g.quadraticCurveTo(hx + Math.cos(am) * rr * 0.9, hy + Math.sin(am) * rr * 0.9, hx + Math.cos(a1) * rr, hy + Math.sin(a1) * rr); g.stroke();
-        }
-        // (loose strands hanging off it, and dust caught along the threads)
-        g.strokeStyle = 'rgba(236,232,224,0.45)';
-        for (let i = 0; i < 6; i++) { const x = r.range(40, 216), y = r.range(120, 190), l = r.range(18, 50); g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + r.range(-8, 8), y + l * 0.6, x + r.range(-4, 4), y + l); g.stroke(); }
-        g.fillStyle = 'rgba(220,214,204,0.55)';
-        for (let i = 0; i < 160; i++) { const [a, k] = sp[r.int(0, sp.length - 1)], d = r.range(4, k); g.fillRect(hx + Math.cos(a) * d - 0.8, hy + Math.sin(a) * d - 0.8, r.range(1, 2.4), r.range(1, 2.4)); }
-        });
-        const wm = new THREE.MeshStandardMaterial({ map: tex, color: 0xd6d1c8, roughness: 1, transparent: true, depthWrite: false, side: THREE.DoubleSide });
-        // (a sheet across the corner from (ax, az) on one wall to (bx, bz) on the other, y0 up to y1)
-        const web = (ax, az, bx, bz, y0, y1, flip) => {
-          const a = new THREE.Vector3(ax, 0, az), b = new THREE.Vector3(bx, 0, bz), e1 = b.clone().sub(a), w = e1.length(); e1.divideScalar(w);
-          const e2 = new THREE.Vector3(0, 1, 0), e3 = new THREE.Vector3().crossVectors(e1, e2), geo = new THREE.PlaneGeometry(w, y1 - y0);
-          if (flip) { const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i)); }
-          const m = new THREE.Mesh(geo, wm); m.matrixAutoUpdate = false; m.matrix.makeBasis(e1, e2, e3).setPosition(a.add(b).multiplyScalar(0.5).setY((y0 + y1) / 2));
-          m.castShadow = false; m.renderOrder = 2; this.group.add(m);
+        const pts = [], r = new RNG(4127);
+        const seg = (a, b) => pts.push(a.x, a.y, a.z, b.x, b.y, b.z);
+        // (sagging a little: a thread drawn as a few pieces, its middle let down by droop)
+        const thread = (a, b, droop, n = 3) => { let p = a; for (let i = 1; i <= n; i++) { const t = i / n, q = a.clone().lerp(b, t); q.y -= droop * 4 * t * (1 - t); seg(p, q); p = q; } };
+        // (cx, cz) the corner; ua / ub the ways along its two walls, la / lb how far it reaches along each; y0 up to y1
+        const web = (cx, cz, ua, ub, la, lb, y0, y1) => {
+          const C = (s, t, y) => V(cx + ua.x * s + ub.x * t, y, cz + ua.z * s + ub.z * t), h = y1 - y0;
+          // (where it's fixed: down the edge of each wall, along the top, and the corner itself)
+          const anch = [];
+          for (let i = 0; i <= 4; i++) anch.push(C(la * r.range(0.9, 1), 0, y0 + h * (0.25 + 0.75 * i / 4)));
+          anch.push(C(la * 0.5, 0, y1), C(0, 0, y1), C(0, lb * 0.5, y1));
+          for (let i = 4; i >= 0; i--) anch.push(C(0, lb * r.range(0.9, 1), y0 + h * (0.25 + 0.75 * i / 4)));
+          const hub = C(la * 0.42, lb * 0.42, y0 + h * 0.62);
+          // (the frame along each wall and the free edge hanging between their feet)
+          for (let i = 0; i < anch.length - 1; i++) seg(anch[i], anch[i + 1]);
+          thread(anch[anch.length - 1], anch[0], h * 0.18, 6);
+          // (spokes out to the frame, the bottom ones to the free edge)
+          const spokes = anch.slice(), e0 = anch[anch.length - 1], e1 = anch[0];
+          for (const t of [0.3, 0.55, 0.8]) { const q = e0.clone().lerp(e1, t); q.y -= h * 0.18 * 4 * t * (1 - t); spokes.push(q); }
+          spokes.sort((a, b) => Math.atan2(a.y - hub.y, (a.x - hub.x) * ua.x + (a.z - hub.z) * ua.z - (a.x - hub.x) * ub.x - (a.z - hub.z) * ub.z) - Math.atan2(b.y - hub.y, (b.x - hub.x) * ua.x + (b.z - hub.z) * ua.z - (b.x - hub.x) * ub.x - (b.z - hub.z) * ub.z));
+          for (const s of spokes) seg(hub, s);
+          // (the spiral: round and round, each turn sagging between spokes, broken here and there)
+          for (let k = r.range(0.1, 0.16); k < 0.95; k += r.range(0.07, 0.11)) for (let i = 0; i < spokes.length; i++) {
+            if (r.chance(0.2)) continue;
+            const a = hub.clone().lerp(spokes[i], k + r.range(-0.025, 0.025)), b = hub.clone().lerp(spokes[(i + 1) % spokes.length], k + r.range(-0.025, 0.025));
+            if (a.distanceTo(b) > 0.25) continue;
+            thread(a, b, 0.012 * k, 2);
+          }
+          // (broken strands hanging off it, dust-heavy)
+          for (let i = 0; i < 4; i++) { const t = r.range(0.15, 0.85), a = e0.clone().lerp(e1, t); a.y -= h * 0.18 * 4 * t * (1 - t); const l = r.range(0.08, 0.3); thread(a, a.clone().add(V(r.range(-0.03, 0.03), -l, r.range(-0.03, 0.03))), -0.01, 3); }
         };
-        web(-6.97, -3.4, -6.55, -3.95, 2.25, 3.08, false); web(-6.97, 3.5, -6.72, 3.95, 2.4, 3.08, true);
-        web(3.47, -3.35, 2.9, -3.95, 2.3, 3.08, true); web(3.47, 3.4, 2.95, 3.95, 2.4, 3.08, false);
-        web(-3.52, 3.62, -3.24, 3.95, 2.5, 3.08, true);
+        const X = V(1, 0, 0), Z = V(0, 0, 1), nX = V(-1, 0, 0), nZ = V(0, 0, -1);
+        web(-6.97, -3.95, X, Z, 0.45, 0.3, 2.3, 3.06); web(-6.97, 3.95, X, nZ, 0.3, 0.3, 2.45, 3.06);
+        web(3.47, -3.95, nX, Z, 0.5, 0.3, 2.35, 3.06); web(3.47, 3.95, nX, nZ, 0.26, 0.3, 2.78, 3.06);
+        web(-3.52, 3.95, X, nZ, 0.28, 0.3, 2.55, 3.06);
+        const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+        const m = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xa29d92, transparent: true, opacity: 0.3, depthWrite: false }));
+        m.renderOrder = 2; this.group.add(m);
       }
       // perforated steel panels over the whole ceiling
       // (with the roof hatch's opening cut in it, over the airlock)
@@ -3720,12 +3730,62 @@ const Ship = (() => {
       U.uFarTint.value.set(look.tint); U.uFarAir.value.set(look.atmo); U.uFarAirless.value = look.airless ? 1 : 0;
     }
     // ---------- screens ----------
-    drawTerminal(lines) {
-      const [c, g] = this.termCanvas;
-      g.fillStyle = '#031006'; g.fillRect(0, 0, 256, 160);
-      g.fillStyle = '#5dff7a'; g.font = '16px "Share Tech Mono", monospace';
-      (lines || ['MERCY OS  v2.31', '----------------', 'TERMINAL READY', '', '> _']).forEach((l, i) => g.fillText(l, 12, 26 + i * 22));
-      for (let y = 0; y < 160; y += 3) { g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(0, y, 256, 1); }
+    // the terminal's own screen (drawn at twice its old size, so it can be read from behind whoever's at it): ready when
+    // nobody is; otherwise whose session it is, what they last ran and everything that came back (its colours and its
+    // buttons, wrapped to the screen, scrolled to where they're reading), and the line they're typing now
+    drawTerminal(st) {
+      const [c, g] = this.termCanvas, W = 512, Hh = 320, X = 20;
+      g.fillStyle = '#031006'; g.fillRect(0, 0, W, Hh);
+      g.fillStyle = '#5dff7a'; g.textBaseline = 'alphabetic'; g.textAlign = 'left';
+      const fit = (t, n) => (t.length > n ? t.slice(0, n - 1) + '~' : t);
+      if (!st) {
+        g.font = '32px "Share Tech Mono", monospace';
+        ['MERCY OS  v2.31', '----------------', 'TERMINAL READY', '', '> _'].forEach((l, i) => g.fillText(l, 24, 52 + i * 44));
+      } else {
+        const p = G.players.get(st.pid), who = p ? String(p.name || 'CREW').toUpperCase() : 'CREW';
+        g.font = '22px "Share Tech Mono", monospace'; g.fillText('MERCY OS v2.31', X, 30);
+        g.fillStyle = '#9dffb0'; g.textAlign = 'right'; g.fillText(fit('USER ' + who, 18), W - X, 30); g.textAlign = 'left';
+        g.fillStyle = '#2f9a48'; g.fillRect(X, 40, W - 2 * X, 2);
+        let y = 66;
+        if (st.cmd) { g.fillStyle = '#c8ffd2'; g.font = '22px "Share Tech Mono", monospace'; g.fillText(fit('> ' + st.cmd.toUpperCase(), 40), X, y); y += 8; }
+        // (each line as its pieces, wrapped into rows a screen wide; where each line's first row is, to scroll to it)
+        g.font = '16px "Share Tech Mono", monospace';
+        const cw = g.measureText('M').width, N = Math.floor((W - 2 * X - 14) / cw), LH = 19;
+        const rows = [], first = [];
+        for (const l of st.lines || []) {
+          const segs = typeof l === 'string' ? [{ t: l }] : l.segs ? l.segs : [l];
+          first.push(rows.length); let row = [], n = 0;
+          for (const sg of segs) {
+            let t = String(sg.t || '');
+            while (t.length) {
+              if (n >= N) { rows.push(row); row = []; n = 0; }
+              let k = Math.min(t.length, N - n);
+              if (k < t.length) { const sp = t.lastIndexOf(' ', k); if (sp > 0 && sp >= k - 16) k = sp + 1; }
+              row.push({ t: t.slice(0, k), c: sg.c, b: !!sg.cmd }); n += k; t = t.slice(k);
+              if (t.length) { rows.push(row); row = []; n = 0; }
+            }
+          }
+          rows.push(row);
+        }
+        const y0 = y + 4, y1 = Hh - 64, fitRows = Math.floor((y1 - y0) / LH), r0 = Math.min(first[st.top | 0] ?? 0, Math.max(0, rows.length - fitRows));
+        const col = { hi: '#c8ffd2', dim: '#2f9a48', bad: '#ff7a52', btn: '#9dffb0' };
+        if (!rows.length && !st.cmd) { g.fillStyle = '#2f9a48'; g.fillText('USER SESSION ACTIVE', X, y0 + LH); }
+        for (let i = 0; i < fitRows && r0 + i < rows.length; i++) {
+          let x = X; const ry = y0 + (i + 1) * LH - 4;
+          for (const sg of rows[r0 + i]) {
+            const w = sg.t.length * cw; g.fillStyle = col[sg.c] || '#5dff7a';
+            if (sg.b && sg.c === 'btn') { g.strokeStyle = 'rgba(120,255,120,.45)'; g.lineWidth = 1; g.strokeRect(x - 1.5, ry - 14, w + 3, 18); }
+            g.fillText(sg.t, x, ry); x += w;
+          }
+        }
+        // (marks that there's more above or below where they're reading)
+        g.fillStyle = '#9dffb0';
+        if (r0 > 0) g.fillText('\u25B2', W - X - 8, y0 + 14);
+        if (r0 + fitRows < rows.length) g.fillText('\u25BC', W - X - 8, y1 - 4);
+        g.fillStyle = '#2f9a48'; g.fillRect(X, Hh - 56, W - 2 * X, 2);
+        g.fillStyle = '#c8ffd2'; g.font = '26px "Share Tech Mono", monospace'; g.fillText(fit('> ' + (st.typing || '').toUpperCase() + '_', 32), X, Hh - 20);
+      }
+      for (let y = 0; y < Hh; y += 4) { g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(0, y, W, 2); }
       this.termTex.needsUpdate = true;
     }
     drawMonitor(run) {

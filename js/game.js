@@ -250,6 +250,7 @@ const FLY = {
 // sunUp over the ground under it; starting deep on the night side, only just up)
 const ENTRY = { turn0: 0.4, burn: 6.5, drop: 7, air: 27, white: 35, site: 35.2, hAir: 0.07, hEnd: 0.02, trip: 1.3, tripMax: 1.75, sunUp: 0.65 };
 const _shQ = new THREE.Quaternion(), _rq2b = new THREE.Quaternion(), _lampP = new THREE.Vector3(), _fxA = new THREE.Vector3(), _fxD = new THREE.Vector3(), _fxV = new THREE.Vector3(), _rainV = new THREE.Vector3(), _rainP = new THREE.Vector3(), _boltA = new THREE.Vector3();
+const _holeM = new THREE.Matrix4(), _holeQ = new THREE.Quaternion(), _holeI = new THREE.Quaternion(), _holeC = new THREE.Vector3();
 const _orange = new THREE.Color(), _ahead = new THREE.Vector3(), _air = new THREE.Color(), _smokeCol = new THREE.Color(), _peekV = new THREE.Vector3(), _noGlow = new THREE.Color(0, 0, 0), _eyeAt = new THREE.Vector3();
 // a hyperjump to another world, through a wormhole: the drive winds up and the mouth opens ahead, the ship goes in
 // (punch), comes out of the far one (drop), brakes into orbit
@@ -585,11 +586,19 @@ const G = {
     CrewCam.setView(r.mon || 0);
     for (const p of G.players.values()) { const n = r.upgrades.belt ? 5 : 4; while (p.slots.length < n) p.slots.push(null); }
     if (G.jumping) return;   // (mid-jump: the new world appears when the ship drops out)
-    const look = SITE_LOOK[r.route] || SITE_LOOK.ashgrove; G.ship.setPlanet(look.tint, look.atmo, look.airless, look.giant);
-    G.ship.setScars((r.scars || []).filter((s) => s.site === r.route));
-    // each day / destination gets its own orbit (deterministic, so every crewmate sees the same sky)
-    const oseed = (r.day * 7919 + r.cycle * 104729 + [...r.route].reduce((s, c) => s + c.charCodeAt(0) * 31, 0)) >>> 0;
-    if (G.orbitSeed !== oseed) { G.orbitSeed = oseed; G.ship.setOrbit(oseed, look, !!(SITES[r.route].bonus && SITE_LOOK[SITES[r.route].bonus].giant)); G.ship.setBodies(G.bodiesAround(r.route), ringsToday(SITES[r.route].bonus || r.route, r)); }
+    const o = G.orbitSetup(r.route), look = o.look; G.ship.setPlanet(look.tint, look.atmo, look.airless, look.giant);
+    G.ship.setScars(o.scars);
+    if (G.orbitSeed !== o.seed) { G.orbitSeed = o.seed; G.ship.setOrbit(o.seed, look, o.byGiant); G.ship.setBodies(o.bodies(), o.rings()); }
+  },
+  // what the view from orbit round a world is made of today: its look, its fresh craters, its orbit (each day and
+  // destination its own, from seed: deterministic, so every crewmate sees the same sky), what circles it and its rings
+  orbitSetup(route) {
+    const r = G.run, s = SITES[route] || SITES.ashgrove;
+    return {
+      look: SITE_LOOK[route] || SITE_LOOK.ashgrove, scars: (r.scars || []).filter((x) => x.site === route),
+      seed: (r.day * 7919 + r.cycle * 104729 + [...route].reduce((h, c) => h + c.charCodeAt(0) * 31, 0)) >>> 0,
+      byGiant: !!(s.bonus && SITE_LOOK[s.bonus].giant), bodies: () => G.bodiesAround(route), rings: () => ringsToday(s.bonus || route, r),
+    };
   },
   // the sun just peeking out past the edge of what's eclipsing it: a flare where it is on screen (k 0..1)
   sunPeek(k, dir) {
@@ -3469,7 +3478,9 @@ const G = {
       // the distance as the ship brakes into orbit round it; the mouth behind shrinks away to nothing
       const J = JUMP, t = s.t, H = S.holeU, A = HOLE.a;
       // (first, a snapshot of the sky as it stands, for the mouth to bend; through it, the sky we're bound for)
-      if (!s.shot) { s.shot = true; S.holeShot = 0; S.holeFar(SITE_LOOK[s.to] || SITE_LOOK.ashgrove, s.seed, _ahead.set(1, 0, 0)); H.uMode.value = 0; H.uL.value.set(HOLE.L, 0); H.uFarMix.value = 0; }
+      // (and on the next frame, one of the world we're bound for, for the mouth to show it: farShot)
+      if (!s.shot) { s.shot = true; S.holeShot = 0; S.holeFar(s.seed); H.uMode.value = 0; H.uL.value.set(HOLE.L, 0); H.uFarMix.value = 0; H.uObj.value = 0; S.holeK = null; }
+      else if (!s.objShot) { s.objShot = true; S.holeObj = G.orbitSetup(s.to); }
       if (t < J.punch) {
         const u = t / J.punch; G.fovAdd = -5 * u * u; Player.addShake(0.05 + 0.3 * u * u);
         // a pinprick, a new star where space starts to bend; then, in a blink, the mouth, a ball as wide as a hand at
@@ -3480,6 +3491,8 @@ const G = {
         // (a little off to the right of the nose and up, clear of the windshield's middle post, till the ship swings
         // in at it)
         S.hole.visible = pin > 0; H.uK.value = 1; H.uA.value = Math.max(a, 0.02); H.uP.value.set(1, 0.06 * (1 - rush), 0.14 * (1 - rush)).setLength(D);
+        // (the world we're bound for straight through the middle of it)
+        H.uFarQ.value.setFromMatrix4(_holeM.makeRotationFromQuaternion(_holeQ.setFromUnitVectors(_holeC.copy(H.uP.value).normalize(), S.holeW)));
         H.uGlint.value = (3 + 1.5 * Math.sin(t * 37) * Math.sin(t * 23)) * pin * (1 - sstep(0.0, 0.6, open));
         if (!s.opened && open > 0) { s.opened = true; Player.addShake(0.35); }
         R.fx.warp = 0.12 * rush;
@@ -3490,13 +3503,16 @@ const G = {
           // which the far end of the throat comes to show as it comes up)
           s.punched = true; R.fx.flash = Math.max(R.fx.flash, 0.12); SFX.play('warp_in', null, { vol: 1 });
           S.inWarp = true; H.uMode.value = 1; H.uGlint.value = 0; H.uP.value.set(1, 0, 0);
-          G.jumping = false; G.applyRunVisuals(); G.jumping = true; S.arrive = 0; S.turn = 1; S.holeShot = 1;
+          G.jumping = false; G.applyRunVisuals(); G.jumping = true; S.arrive = 0; S.arriveK = S.holeK || 14; S.turn = 1; S.holeShot = 1;
         }
         // (the throat: the far end drawing away down it as the ship goes in, then the window ahead opening out as it
         // comes up, ours behind closing up, and between them the sky wound round the walls in rings that slide back
         // past)
         const u = (t - J.punch) / (J.drop - J.punch), go = sstep(0.08, 1, u), deep = sstep(0, 0.12, u);
         H.uL.value.set(lerp(HOLE.L, HOLE.Lin, deep) * (1 - go), HOLE.Lin * sstep(0, 0.9, u)); H.uFarMix.value = sstep(0.55, 0.97, u);
+        // (the world we're bound for straight down the middle at first, settling to where it really is from where we'll
+        // come out)
+        H.uFarQ.value.setFromMatrix4(_holeM.makeRotationFromQuaternion(_holeQ.setFromUnitVectors(_holeC.set(1, 0, 0), S.holeW).slerp(_holeI, sstep(0.1, 0.5, u))));
         G.fovAdd = 8 * Math.sin(Math.PI * Math.min(1, u * 1.2)); Player.addShake(0.2 + 0.1 * Math.sin(Math.PI * u));
         S.stars.material.uniforms.uFade.value = 0;
         R.fx.warp = 0.1 + 0.05 * Math.sin(t * 3.1);
@@ -3510,8 +3526,8 @@ const G = {
         const u = (t - J.drop) / (J.end - J.drop), b = t - J.drop;
         G.fovAdd = 8 * (1 - sstep(0, 0.4, b)); Player.addShake(0.25 * (1 - u));
         S.stars.material.uniforms.uFade.value = 1;
-        // (it drops out a long way off, the world small, and brakes the whole way in, the world swelling slower and
-        // slower until it fills the glass)
+        // (it drops out where the far mouth was, a long way off, the world just as it showed through it, and brakes the
+        // whole way in, the world swelling slower and slower until it fills the glass)
         S.arrive = 1 - Math.pow(1 - Math.min(1, u * 1.05), 2.2);
         // (the mouth falls away behind and shrinks to a point, its last light a star going out)
         const shut = sstep(0.15, 0.9, b), a = A * (1 - shut) * (1 + 0.04 * Math.sin(b * 9));
@@ -3721,6 +3737,8 @@ const G = {
       R.bgSun.position.copy(sd.dir); R.bgSun.target.position.set(0, 0, 0);
       // (the sky as it stands now, for a wormhole to bend)
       if (G.ship.holeShot != null) { G.ship.skyShot(G.ship.holeShot); G.ship.holeShot = null; }
+      // (and the world it's bound for, for it to show through it; should that fail, its far sky still shows without it)
+      if (G.ship.holeObj) { const o = G.ship.holeObj; G.ship.holeObj = null; try { G.ship.farShot(o, G.orbitT); } catch (err) { console.warn('farShot', err); } }
       scene.background.set(0x000000); scene.fog.density = 0.0004; scene.fog.color.set(0x000000);
       const look = SITE_LOOK[G.run.route] || SITE_LOOK.ashgrove;
       R.hemi.intensity = 0.32; R.hemi.color.set(0x2a3448); R.hemi.groundColor.set(look.tint).multiplyScalar(0.5);

@@ -16,6 +16,15 @@ const ROOF = { x0: -6.0, x1: -0.6, z0: -0.6, z1: 3.9, y: 5.15, hx: -1.85, hz: 3.
 // hard it bends light passing by close (bend) and further off (mass), and its throat's radius out in the backdrop,
 // where it opens about 420 ahead
 const HOLE = { L: 1.2, Lin: 5, bend: 0.6, mass: 0.15, a: 100, D: 420 };
+// how big the world we're bound for is shown through the far mouth (its angular radius, in radians: see farShot)
+const FAR_R = 0.2;
+// (a uniform's value kept, and put back in place where it's a vector, a colour or a list of them)
+const cloneU = (v) => (Array.isArray(v) ? v.map(cloneU) : v && !v.isTexture && v.clone ? v.clone() : v);
+const restoreU = (cur, v) => {
+  if (Array.isArray(cur)) { cur.forEach((c, i) => c.copy(v[i])); return cur; }
+  if (cur && !cur.isTexture && cur.copy && v && !v.isTexture) { cur.copy(v); return cur; }
+  return v;
+};
 const DELIVERY = { close: 0.3, appear: 0.8, open: 9.6, arrive: 12.2, inside: 13.0, drop: 13.5, spawn: 13.5, leave: 14.2, out: 15.0, gone: 16.6, shut: 16.0, sealed: 17.6, end: 18.0 };
 
 const Ship = (() => {
@@ -24,9 +33,10 @@ const Ship = (() => {
   const halfAt = (x) => CK.w0 - (x - CK.x0) * ((CK.w0 - CK.w1) / (CK.x1 - CK.x0));
   const _dh = new THREE.Vector3(), _washInv = new THREE.Matrix4(), _washP = new THREE.Vector3(), _smN = new THREE.Vector3(), _smB = new THREE.Vector3(), _smJ = new THREE.Vector3(), _smD = new THREE.Vector3(), _occ = new THREE.Vector3(), _lf = new THREE.Vector3(), _lu = new THREE.Vector3(), _lc = new THREE.Vector3(), _camP = new THREE.Vector3(0, 1.6, 0), _pq = new THREE.Quaternion();
   // turning the ship round in space (see orbit): the turn, the full turn; dropping out of a jump the world ends up dead
-  // ahead, and coming down out of orbit the ship lines itself up with its orbit (the two frames it matches, and the
-  // world's turning under it as it goes round)
-  const _eye = new THREE.Vector3(), _tq = new THREE.Quaternion(), _tqFull = new THREE.Quaternion(), _tqI = new THREE.Quaternion(), _Dw = new THREE.Vector3(), _ahead = new THREE.Vector3(1, -0.03, 0).normalize();
+  // ahead (a touch to the right, so the windshield's middle post doesn't hide it while it's small), and coming down
+  // out of orbit the ship lines itself up with its orbit (the two frames it matches, and the world's turning under it
+  // as it goes round)
+  const _eye = new THREE.Vector3(), _tq = new THREE.Quaternion(), _tqFull = new THREE.Quaternion(), _tqI = new THREE.Quaternion(), _Dw = new THREE.Vector3(), _ahead = new THREE.Vector3(1, -0.03, 0.09).normalize();
   const _gA = new THREE.Matrix4(), _gB = new THREE.Matrix4(), _g1 = new THREE.Vector3(), _g2 = new THREE.Vector3(), _g3 = new THREE.Vector3(), _gF = new THREE.Vector3(), _gTr = new THREE.Quaternion();
   const _gS = new THREE.Vector3(), _gN = new THREE.Vector3(), _gM = new THREE.Vector3(), _gX = new THREE.Vector3(), _gV = new THREE.Vector3();
   const _rw = new THREE.Vector3(), _rv = new THREE.Vector3(), _rq = new THREE.Quaternion();
@@ -2680,18 +2690,19 @@ const Ship = (() => {
       // It's drawn on a dome round the eye, each pixel's line of sight bent as it would be (see uMode), over a snapshot
       // of the sky out here (skyShot: as it is when the lever's pulled; then, from in the throat, the one we're bound
       // for, as it'll be when we come out). What's through a mouth, from outside, is the far side's own sky, worked
-      // out as it's looked at (farSky, set up by holeFar), since that world isn't there to be seen until we arrive.
+      // out as it's looked at (farSky, set up by holeFar), and in it the world we're bound for itself, with whatever
+      // circles it and its rings, from a snapshot of it taken at the lever (farShot, tObj) from where the far mouth is,
+      // where we'll come out.
       this.holeU = {
         tSky: { value: null }, tFar: { value: null }, uFarMix: { value: 0 }, uMode: { value: 0 }, uP: { value: V(400, 0, 0) }, uA: { value: 0 }, uL: { value: new THREE.Vector2(HOLE.L, 0) },
         uBend: { value: new THREE.Vector2(HOLE.bend, HOLE.mass) }, uTexel: { value: 0.003 }, uK: { value: 0 }, uGlint: { value: 0 },
-        uFarM: { value: new THREE.Matrix3() }, uFarW: { value: V(1, 0, 0) }, uFarR: { value: 0.05 }, uFarSun: { value: V(0, 1, 0) }, uGal: { value: V(0, 0, 1) },
-        uFarTint: { value: new THREE.Color() }, uFarAir: { value: new THREE.Color() }, uFarAirless: { value: 0 },
+        uFarM: { value: new THREE.Matrix3() }, uFarQ: { value: new THREE.Matrix3() }, uFarSun: { value: V(0, 1, 0) }, uGal: { value: V(0, 0, 1) }, tObj: { value: null }, uObj: { value: 0 },
       };
       this.hole = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), new THREE.ShaderMaterial({
         uniforms: this.holeU,
         vertexShader: 'varying vec3 vD; void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vD = wp.xyz - cameraPosition; gl_Position = projectionMatrix * viewMatrix * wp; }',
-        fragmentShader: `uniform samplerCube tSky, tFar; uniform float uMode, uA, uTexel, uK, uGlint, uFarR, uFarAirless, uFarMix; uniform vec2 uL, uBend;
-          uniform vec3 uP, uFarW, uFarSun, uGal, uFarTint, uFarAir; uniform mat3 uFarM; varying vec3 vD;
+        fragmentShader: `uniform samplerCube tSky, tFar, tObj; uniform float uMode, uA, uTexel, uK, uGlint, uFarMix, uObj; uniform vec2 uL, uBend;
+          uniform vec3 uP, uFarSun, uGal; uniform mat3 uFarM, uFarQ; varying vec3 vD;
           float hs(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
           float vn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
             return mix(mix(mix(hs(i), hs(i + vec3(1.0, 0.0, 0.0)), f.x), mix(hs(i + vec3(0.0, 1.0, 0.0)), hs(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
@@ -2724,15 +2735,6 @@ const Ship = (() => {
             // (its sun: a blinding point; bloom does the rest)
             float ds = length(d - uFarSun), ss = 0.005, sw = ss * ss + w * w;
             c += vec3(1.0, 0.95, 0.86) * (400.0 * ss * ss / sw * exp(-ds * ds / sw) + 0.15 * exp(-ds * 30.0));
-            // (the world, straight through: lit by that sun, a sliver of bright air round its sunward limb; seen too
-            // small to make out, the light of it spread over the pixel)
-            float fw = dot(d, uFarW); vec3 v = d - uFarW * fw; float lv = length(v);
-            if (fw > 0.0 && lv < uFarR + w) {
-              float rr = min(lv / uFarR, 1.0); vec3 nn = v / uFarR - uFarW * sqrt(1.0 - rr * rr);
-              float lit = max(dot(nn, uFarSun), 0.0), tex = 0.75 + 0.5 * vn(uFarM * nn * 9.0);
-              vec3 wc = uFarTint * (0.9 * lit * tex + 0.004) + uFarAir * (1.0 - uFarAirless) * pow(rr, 5.0) * smoothstep(-0.25, 0.35, dot(nn, uFarSun)) * 0.7 * smoothstep(uFarR, 0.2 * uFarR, w);
-              c = mix(c, wc, (1.0 - smoothstep(uFarR - w, uFarR + w, lv)) * uFarR * uFarR / (uFarR * uFarR + w * w));
-            }
             return c;
           }
           void main(){
@@ -2765,10 +2767,20 @@ const Ship = (() => {
               far = cp >= 0.0 ? 1.0 : 0.0;
             }
             vec3 gx = dFdx(sd), gy = dFdy(sd), px = fwidth(d);
-            // (this side: the snapshot; the far side: its own sky, or (uFarMix) the snapshot of what's really there)
+            // (the far side as it's laid out from the far mouth: the middle of this one turned onto the way to the world)
+            vec3 fd = uFarQ * sd;
+            // (this side: the snapshot; the far side: its own sky with the world we're bound for in it, or (uFarMix) the
+            // snapshot of what's really there)
             vec3 col;
             if (far < 0.5) col = textureGrad(tSky, sd, gx, gy).rgb;
-            else { col = uFarMix < 1.0 ? farSky(sd, 0.7 * max(length(gx), length(gy)) + 1e-5) : vec3(0.0); if (uFarMix > 0.0) col = mix(col, textureGrad(tFar, sd, gx, gy).rgb, uFarMix); }
+            else {
+              col = vec3(0.0);
+              if (uFarMix < 1.0) {
+                col = farSky(fd, 0.7 * max(length(gx), length(gy)) + 1e-5);
+                if (uObj > 0.0) { vec4 ob = textureGrad(tObj, fd, uFarQ * gx, uFarQ * gy); col = ob.rgb + col * (1.0 - min(ob.a, 1.0)); }
+              }
+              if (uFarMix > 0.0) col = mix(col, textureGrad(tFar, sd, gx, gy).rgb, uFarMix);
+            }
             // (a mouth too small to make out still lets the far side's light through: a new star, where space bends)
             if (uMode < 0.5 && uGlint > 0.0) { float th = length(d - normalize(uP)), pw = max(length(px), 1e-5);
               float gl = uGlint * (exp(-th * th / (pw * pw * 3.0)) + 0.04 * exp(-th / (pw * 5.0))); col += vec3(0.86, 0.92, 1.0) * gl; a = max(a, min(1.0, gl)); }
@@ -2778,6 +2790,8 @@ const Ship = (() => {
         blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       }));
       this.hole.position.copy(_camP); this.hole.visible = false; this.hole.frustumCulled = false; this.hole.renderOrder = 50; sp.add(this.hole);
+      // (which way the world we're bound for will be when we come out: farShot)
+      this.holeW = V(1, 0, 0);
       // coming down out of orbit (see orbit); 0..1: how far we've come in after a jump (arrival)
       this.glide = null; this.arrive = 1; this.inWarp = false;
       // the current height above the surface
@@ -3151,7 +3165,8 @@ const Ship = (() => {
           X.row += n; if (X.row >= H) { X.row = -1; X.ready = true; X.t = 0; }
         }
       }
-      if (X.ready && !X.want) X.fade = Math.min(1, X.fade + dt / 1.5);
+      // (not in a wormhole's throat: the new world's cloud comes in once we're out, as it swells up)
+      if (X.ready && !X.want && !this.inWarp) X.fade = Math.min(1, X.fade + dt / 1.5);
       X.t += dt;
       if (this.wxStorms) this.wxStorms.forEach((s, i) => { this.vturnU.value[i] = s.w * X.t; });
       this.stepLightning(dt);
@@ -3200,6 +3215,7 @@ const Ship = (() => {
       }
     }
     setPlanet(tint, atmo, airless, giant) {
+      this.planetArgs = [tint, atmo, airless, giant];
       this.planetMat.color.set(tint); this.atmo.material.uniforms.tint.value.set(atmo); this.pdU.tint.value.set(atmo); this.plasma.material.uniforms.uAir.value.set(atmo); this.cloudU.uAmb.value.set(atmo);
       // (an airless moon or rock: cratered grey dust, no cloud, no air to glow at the limb or to burn coming down)
       this.airless = !!airless;
@@ -3442,7 +3458,7 @@ const Ship = (() => {
     // A new elliptical orbit: sometimes we swing in close, sometimes the whole world hangs far off like Saturn from a moon.
     // The ship holds its attitude so the planet stays framed in the windshield; our motion around it moves the sun.
     // (byGiant: round one of a giant's moons, which parks higher, so the moon sits small in the glass against the giant)
-    setOrbit(seed, look, byGiant) {
+    setOrbit(seed, look, byGiant, noWeather) {
       const r = new RNG(seed), R = this.R;
       const D = V(1, r.range(0.04, 0.16), r.range(-0.42, -0.1)).normalize();
       const N0 = V(0, 1, 0).sub(D.clone().multiplyScalar(D.y)).normalize();
@@ -3458,7 +3474,7 @@ const Ship = (() => {
       this.orb = { D, N, B: new THREE.Vector3().crossVectors(N, D).normalize(), rp: a * (1 - e), ra: a * (1 + e), period: r.range(600, 840) * 2.5, phase: r.range(0, TAU), sunPhase: r.range(1.2, 2.2), spin: r.range(0.004, 0.009) * 0.85 };
       this.tilt.rotation.set(r.range(-0.35, 0.35), 0, r.range(0.2, 0.55));
       // (and its own weather today: the same seed, the world's own character)
-      if (!look.airless && !look.giant) this.setWeather(seed, typeof SITE_LOOK === 'undefined' ? null : Object.keys(SITE_LOOK).find((k) => SITE_LOOK[k] === look));
+      if (!look.airless && !look.giant && !noWeather) this.setWeather(seed, typeof SITE_LOOK === 'undefined' ? null : Object.keys(SITE_LOOK).find((k) => SITE_LOOK[k] === look));
       // (rings: only round the worlds that have them; never round an airless moon or rock)
       this.ringOwn = !!look.rings && !look.airless; this.ringPlanet = null; this.hold = 0;
       // (the other ship today: lower down, so it goes round faster, coming across the face of the world toward us)
@@ -3561,7 +3577,8 @@ const Ship = (() => {
       const dOrb = dist;
       const nu = 2 * Math.atan2(Math.sqrt(1 + e) * Math.sin(E / 2), Math.sqrt(1 - e) * Math.cos(E / 2));
       // arriving from a jump the world swells up out of the distance (as the gap closes, not the distance: steadily)
-      if (this.arrive < 1) dist *= Math.exp(Math.log(14) * (1 - this.arrive));
+      // (from arriveK times as far off: where the far mouth of the wormhole it came through was, see farShot)
+      if (this.arrive < 1) dist *= Math.exp(Math.log(this.arriveK || 14) * (1 - this.arrive));
       // In orbit the world hangs off to one side of the windshield, and the whole sky (world, sun, stars) turns
       // together when the ship does. Dropping out of a jump nose-on to the world, the ship eases round into its
       // orbit's framing (turn: 1 nose-on, 0 the orbit's framing).
@@ -3688,46 +3705,111 @@ const Ship = (() => {
     // ---------- the wormhole (see buildSpace) ----------
     // a snapshot of the whole sky round the ship, for the wormhole to bend: everything out there as it stands, even
     // what's hidden from the throat, but not the wormhole itself. 0: the sky we're leaving, 1: the one we're bound for
-    // (the second only seen small in the throat and round the mouth behind, so taken coarser)
+    // (the second only seen small in the throat and round the mouth behind, so taken coarser; and without the cloud of
+    // the world we've left, still drawn over the new one until its own is worked out: see stepWeather)
     skyShot(i) {
       const r = R.renderer, U = this.holeU, st = this.stars.material.uniforms, rts = this.holeRT || (this.holeRT = []);
-      // (about as sharp as the screen shows the sky, so what's bent round the mouth isn't blurred or swollen)
-      const px = r.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(R.camera.fov) / 2));
-      if (!rts[i]) {
-        const size = clamp(2 ** Math.floor(Math.log2(px * Math.PI / 2)) >> i, 256, 1024);
-        rts[i] = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
-        rts[i].cam = new THREE.CubeCamera(5, 250000, rts[i]); rts[i].cam.position.copy(_camP);
-      }
+      if (!rts[i]) rts[i] = this.holeCube(this.holeSize() >> i);
       const rt = rts[i];
       if (i === 0) { U.tSky.value = rt.texture; U.uTexel.value = Math.PI / 2 / rt.width; } else U.tFar.value = rt.texture;
-      const keep = [this.hole.visible, this.pgroup.visible, this.ringSky.visible, this.sunCore.material.opacity, st.uFade.value];
+      const X = this.wx, noCloud = i === 1 && (X.want || X.row >= 0);
+      const keep = [this.hole.visible, this.pgroup.visible, this.ringSky.visible, this.sunCore.material.opacity, st.uFade.value, this.clouds.visible, this.pdU.cfade.value];
       this.hole.visible = false; this.pgroup.visible = true; this.ringSky.visible = !!this.ringPlanet; this.sunCore.material.opacity = this.sunVis ?? 1;
-      st.uFade.value = 1; st.uPx.value = Math.min(1, rt.width / (Math.PI / 2) / px);
+      if (noCloud) { this.clouds.visible = false; this.pdU.cfade.value = 0; }
+      st.uFade.value = 1; st.uPx.value = Math.min(1, rt.width / (Math.PI / 2) / this.holePx());
+      try { this.holeSnap(rt, 1); } finally {
+        [this.hole.visible, this.pgroup.visible, this.ringSky.visible, this.sunCore.material.opacity, st.uFade.value, this.clouds.visible, this.pdU.cfade.value] = keep; st.uPx.value = 1;
+      }
+    }
+    // (how many pixels the screen gives a radian of sky; and so a snapshot about as sharp as the screen shows it, so
+    // what's bent round the mouth isn't blurred or swollen)
+    holePx() { return R.renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(R.camera.fov) / 2)); }
+    holeSize() { return clamp(2 ** Math.floor(Math.log2(this.holePx() * Math.PI / 2)), 256, 1024); }
+    holeCube(size) {
+      const rt = new THREE.WebGLCubeRenderTarget(clamp(size, 256, 1024), { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+      rt.cam = new THREE.CubeCamera(5, 250000, rt); rt.cam.position.copy(_camP); return rt;
+    }
+    // (the backdrop into a cube, each face cleared first, to black or (a 0) to nothing: the frame's own clearing is done
+    // by hand)
+    holeSnap(rt, a) {
+      const r = R.renderer, ac = r.autoClear, cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha();
       this.pgroup.updateMatrixWorld(true);
-      // (each face cleared first: the frame's own clearing is done by hand)
-      const ac = r.autoClear, cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha(); r.autoClear = true; r.setClearColor(0x000000, 1);
+      r.autoClear = true; r.setClearColor(0x000000, a);
       try { rt.cam.update(r, R.bgScene); } finally { r.autoClear = ac; r.setClearColor(cc, ca); }
-      [this.hole.visible, this.pgroup.visible, this.ringSky.visible, this.sunCore.material.opacity, st.uFade.value] = keep; st.uPx.value = 1;
+    }
+    // The world we're bound for (o: G.orbitSetup's), for the wormhole to show through its mouth: set up for a moment
+    // in place of this one, straight out ahead the way we'll come out, lit by its own sun, with whatever circles it and
+    // its rings, a snapshot taken of it (with nothing else: not the stars or the sun, which the far sky has of its own
+    // (holeFar), nor its cloud, which isn't worked out until we're there), and this one put back just as it was. It's
+    // taken from where the far mouth is, which is where we'll come out (holeK: how many times further off than our
+    // orbit), near enough that the world shows in the mouth about FAR_R across, but never so near it doesn't swell
+    // up as we brake in.
+    farShot(o, tNow) {
+      const U = this.holeU, pd = this.pdU, sp = this.pgroup.parent, sun = R.bgSun.position.clone();
+      const keep = {
+        pa: this.planetArgs, scar: pd.scar.value.map((v) => v.clone()), cfade: pd.cfade.value, ring: Object.fromEntries(Object.entries(this.ringU).map(([k, u]) => [k, cloneU(u.value)])),
+        orb: this.orb, tilt: this.tilt.rotation.clone(), ringOwn: this.ringOwn, ringPlanet: this.ringPlanet, ringN0: this.ringN0, hold: this.hold, turn: this.turn, glide: this.glide, speckO: this.speckO, arrive: this.arrive, arriveK: this.arriveK,
+        bodiesG: this.bodiesG, bodyRims: this.bodyRims, bodyOrbits: this.bodyOrbits, casters: this.casters, byWorld: this.byWorld, drift: this.drift,
+        vis: sp.children.map((c) => c.visible), speck: this.speck && this.speck.visible, imp: this.imp && this.imp.g.visible,
+      };
+      if (keep.bodiesG) this.pgroup.remove(keep.bodiesG);
+      this.bodiesG = null;
+      try {
+        const L = o.look;
+        this.setPlanet(L.tint, L.atmo, L.airless, L.giant); this.setScars(o.scars);
+        this.setOrbit(o.seed, L, o.byGiant, true); this.setBodies(o.bodies(), o.rings());
+        // (nose-on to it, from where we'll come out)
+        this.turn = 1; this.arrive = 1; this.inWarp = false;
+        this.holeK = this.arriveK = clamp(this.R / Math.sin(FAR_R) / this.orbit(0, tNow).dist, 2, 14);
+        this.arrive = 0; this.orbit(0, tNow);
+        U.uFarSun.value.copy(this.sunDir); this.planet.getWorldPosition(this.holeW).sub(_camP).normalize();
+        for (const c of sp.children) c.visible = c === this.pgroup || (c === this.ringSky && !!this.ringPlanet);
+        this.clouds.visible = false; pd.cfade.value = 0;
+        if (this.speck) this.speck.visible = false;
+        if (this.imp) this.imp.g.visible = false;
+        for (const d of this.drift || []) d.m.visible = false;
+        R.bgSun.position.copy(this.sunDir);
+        const rt = this.holeObjRT || (this.holeObjRT = this.holeCube(Math.min(512, this.holeSize())));
+        this.holeSnap(rt, 0);
+        U.tObj.value = rt.texture; U.uObj.value = 1;
+      } finally {
+        // (and back as we were)
+        const mats = new Set();
+        if (this.bodiesG) {
+          for (const m of this.bodiesG.children) { if (!m.userData.shared) m.geometry.dispose(); mats.add(m.material); }
+          this.pgroup.remove(this.bodiesG);
+        }
+        for (const m of mats) m.dispose();
+        this.bodiesG = keep.bodiesG; if (keep.bodiesG) this.pgroup.add(keep.bodiesG);
+        for (const k of ['bodyRims', 'bodyOrbits', 'casters', 'byWorld', 'drift', 'orb', 'ringOwn', 'ringPlanet', 'ringN0', 'hold', 'turn', 'glide', 'speckO', 'arrive', 'arriveK']) this[k] = keep[k];
+        this.tilt.rotation.copy(keep.tilt);
+        for (const [k, v] of Object.entries(keep.ring)) this.ringU[k].value = restoreU(this.ringU[k].value, v);
+        pd.scar.value.forEach((v, i) => v.copy(keep.scar[i]));
+        if (keep.pa) this.setPlanet(...keep.pa);
+        sp.children.forEach((c, i) => { if (i < keep.vis.length) c.visible = keep.vis[i]; });
+        if (this.speck) this.speck.visible = keep.speck;
+        if (this.imp) this.imp.g.visible = keep.imp;
+        this.orbit(0, tNow); pd.cfade.value = keep.cfade; this.clouds.visible = this.cloudsOn && this.wx.fade > 0;
+        R.bgSun.position.copy(sun);
+      }
     }
     // coming out of the far mouth: it's behind us now, the sky we left in it and the new one bent round it
     holeTurn() {
-      const U = this.holeU, a = U.tSky.value; U.tSky.value = U.tFar.value; U.tFar.value = a; U.uFarMix.value = 1;
+      const U = this.holeU, a = U.tSky.value; U.tSky.value = U.tFar.value; U.tFar.value = a; U.uFarMix.value = 1; U.uObj.value = 0;
       if (this.holeRT) { this.holeRT.reverse(); if (this.holeRT[0]) U.uTexel.value = Math.PI / 2 / this.holeRT[0].width; }
     }
-    holeFree() { if (this.holeRT) { for (const rt of this.holeRT) if (rt) rt.dispose(); this.holeRT = null; } const U = this.holeU; U.tSky.value = U.tFar.value = null; U.uFarMix.value = 0; this.hole.visible = false; }
-    // what's through a mouth from outside: another sky, its stars turned round by seed, with its sun and its galaxy
-    // across it, and in the middle (straight on through, at) a world in look's colours (setPlanet's)
-    holeFar(look, seed, at) {
+    holeFree() {
+      if (this.holeRT) { for (const rt of this.holeRT) if (rt) rt.dispose(); this.holeRT = null; }
+      if (this.holeObjRT) { this.holeObjRT.dispose(); this.holeObjRT = null; }
+      const U = this.holeU; U.tSky.value = U.tFar.value = U.tObj.value = null; U.uFarMix.value = 0; U.uObj.value = 0; this.hole.visible = false;
+    }
+    // what's through a mouth from outside: another sky, its stars turned round by seed, with its sun (where it really
+    // is from where we'll come out: farShot) and its galaxy across it
+    holeFar(seed) {
       const U = this.holeU, r = new RNG(seed), e = new THREE.Euler(r.range(0, TAU), r.range(0, TAU), r.range(0, TAU));
-      U.uFarM.value.setFromMatrix4(new THREE.Matrix4().makeRotationFromEuler(e));
-      U.uFarW.value.copy(at).normalize();
-      // (its sun well off to the right and up a little, so the world shows as a fat crescent clear of the windshield's
-      // middle post; the galaxy slanting across somewhere)
-      const side = U.uFarW.value.clone().cross(V(0, 1, 0)).normalize(), a = r.range(0.7, 1.1);
-      U.uFarSun.value.copy(U.uFarW.value).multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a)).add(V(0, r.range(0.15, 0.45), 0)).normalize();
+      U.uFarM.value.setFromMatrix4(new THREE.Matrix4().makeRotationFromEuler(e)); U.uFarQ.value.identity();
+      U.uFarSun.value.set(0.6, 0.3, 0.75).normalize();
       U.uGal.value.set(r.range(-1, 1), r.range(-1, 1), r.range(-1, 1)).normalize();
-      U.uFarR.value = r.range(0.16, 0.2);
-      U.uFarTint.value.set(look.tint); U.uFarAir.value.set(look.atmo); U.uFarAirless.value = look.airless ? 1 : 0;
     }
     // ---------- screens ----------
     // the terminal's own screen (drawn at twice its old size, so it can be read from behind whoever's at it): ready when

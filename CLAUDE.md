@@ -143,6 +143,12 @@ Keep that file current when gameplay changes.
   How far round it has gone is tabled once (`g.phiT`) from `glideW` (the ordinary way round, quickening as it sinks)
   and `glideWx` (any extra, only below about a third of the world's radius), so the world never visibly spins while
   it's whole in the glass. The parked orbit's own drift (`glideHold`) dies away through the swing.
+- **The powered descent** (`flightPose`'s `'land'`, timed by `FLY`): the path is quintics (`quintic` in `util.js`), down a
+  glideslope from `landRun` back and `landH` up into a hover at `hoverH`, then let down by `FLY.settle`. Attitude, the
+  belly jets' throttle (`lift`), the nose retros (`retro`, fired from `updateFlight`) and what you feel (`fx`/`fy`/`fz`)
+  all come from the thrust the path takes, so change the path and the rest follows. What you feel moves your head:
+  `G.leanT` (set each frame by the flight and the way down from orbit) springs `G.lean` (`stepLean`), added to the
+  view in `carryCamera`.
 - **Feeling the size of a world.** The parked orbit is slow (half an hour or so round; the world turns the other way, `orb.spin`,
   so its ground visibly moves), and dust flecks flick past the glass now and then (in `G.environment`, in space). Round a giant's moon the ship parks well out (`setOrbit`'s `byGiant`), so the
   moon is a small ball against the giant. Other cues: another company ship parked lower (`speck`, a point sprite
@@ -189,7 +195,7 @@ The browser won't grant pointer lock to automated clicks, so drive the game from
   `G.hostEngage()` to pull the jump lever (a 3.6 s hop). Routing to another world works the same way.
 - **Move the player:** `Player.spawn(x, y, z, yaw)` (yaw: facing is `(-sin yaw, -cos yaw)`), then set `G.me().pitch`.
   Inside the facility, set `G.me().zone = 'in'` first.
-- **Flights:** `G.hostLand()` lands at `G.run.route` (about 35 s to the shutters, 50 s until you're on site); `G.hostDepart('lever')` takes off.
+- **Flights:** `G.hostLand()` lands at `G.run.route` (about 47 s to the shutters, about 76 s until you're on site); `G.hostDepart('lever')` takes off.
 - **Phone:** `resize_window` 740×360 emulates a touch device. If the pane is hidden, no frames run, so step by hand:
   `G.update(1/60); Touch.update(); Input.endFrame();`.
 - **Errors:** add `window.addEventListener('error', ...)` and check the console. To measure hitches, wrap `G.update` / `R.render`.

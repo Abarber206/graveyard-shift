@@ -7,6 +7,9 @@ const SHIP = { doorX0: -3.15, doorX1: -1.85, doorH: 2.15, h: 3.4, ground: -1.2 }
 const AIRLOCK = { x0: -3.62, x1: -1.38, z0: 2.55, ix0: -3.05, ix1: -1.95, ih: 2.15 };
 // the roof deck: a railed platform up on the crown over the bay (its floor at y, inside x0..x1, z0..z1), reached by a
 // ladder in the airlock and a hatch (hx, hz) up through its ceiling and the hull
+// the engine room behind the bay's back wall, where the jump drive sits (see DRIVE): its doorway in the wall, the room
+// itself (x0..x1, |z| < hz), and where the drive's service panel is
+const ENGINE_ROOM = { doorX: -7.05, x0: -10.6, x1: -7.35, hz: 1.45, dw: 0.6, dh: 2.35 };
 const ROOF = { x0: -6.0, x1: -0.6, z0: -0.6, z1: 3.9, y: 5.15, hx: -1.85, hz: 3.0, rail: 1.05 };
 // a delivery in orbit, second by second: the inner door shuts and the drone shows far off, a blinking light that takes
 // its time coming in (long enough for the crew to gather at the portholes); the lock vents and the hatch opens, the
@@ -40,7 +43,7 @@ const Ship = (() => {
   const _eye = new THREE.Vector3(), _tq = new THREE.Quaternion(), _tqFull = new THREE.Quaternion(), _tqI = new THREE.Quaternion(), _Dw = new THREE.Vector3(), _ahead = new THREE.Vector3(1, -0.03, 0.09).normalize();
   const _gA = new THREE.Matrix4(), _gB = new THREE.Matrix4(), _g1 = new THREE.Vector3(), _g2 = new THREE.Vector3(), _g3 = new THREE.Vector3(), _gF = new THREE.Vector3(), _gTr = new THREE.Quaternion();
   const _gS = new THREE.Vector3(), _gN = new THREE.Vector3(), _gM = new THREE.Vector3(), _gX = new THREE.Vector3(), _gV = new THREE.Vector3();
-  const _rw = new THREE.Vector3(), _rv = new THREE.Vector3(), _rq = new THREE.Quaternion();
+  const _eq = new THREE.Vector3(), _rw = new THREE.Vector3(), _rv = new THREE.Vector3(), _rq = new THREE.Quaternion();
   const _drop = new THREE.Vector3(), _gP = new THREE.Vector3(), _gC = new THREE.Vector3();
   // (how the way round the world is spread over the descent, t seconds after the lever: the ordinary way round gathers
   // pace as the ship gets low, the ground racing by beneath faster and faster into the air, the way an orbit quickens
@@ -643,7 +646,10 @@ const Ship = (() => {
         this.extrude(sh, 0.1, MATS.rep('metal', 0.34, 0.34), new THREE.Matrix4().makeRotationX(Math.PI / 2).premultiply(new THREE.Matrix4().makeTranslation(0, H + 0.1, 0))); }
       // (the walls' sheet metal is laid on by where it stands, as the side walls' is: see sheet)
       const wallS = MATS.rep('metal', 0.34, 0.34);
-      this.sheet(this.box(0.3, H, 8.34, wallS, -7.2, H / 2, 0)); // back wall
+      // back wall, with the engine room's doorway through it
+      { const E = ENGINE_ROOM, side = 4.17 - E.dw;
+        for (const s of [-1, 1]) this.sheet(this.box(0.3, H, side, wallS, -7.2, H / 2, s * (E.dw + side / 2)));
+        this.sheet(this.box(0.3, H - E.dh, E.dw * 2, wallS, -7.2, E.dh + (H - E.dh) / 2, 0)); }
       this.sideWall(-4.0, -1, -7.05, 3.6, [-2.2, -5.0]);
       this.sideWall(4.0, 1, -7.05, 3.6, [2.5, -5.8], [SHIP.doorX0, SHIP.doorX1]);
       // bulkhead between bay and cockpit
@@ -656,12 +662,13 @@ const Ship = (() => {
         this.ramp = this.mesh(geo, MATS.rep('grate', 1.6, RAMP.len)); this.ramp.position.x = (SHIP.doorX0 + SHIP.doorX1) / 2; }
       this.rampT = 1; this.rampTarget = 1;
       this.doorCol = this.col(SHIP.doorX0, SHIP.doorX1, 3.95, 4.3, 'door');
-      this.col(-7.4, -7.0, -4.3, 4.3); this.col(-7.4, 3.7, -4.3, -3.98); this.col(-7.4, SHIP.doorX0, 3.98, 4.3); this.col(SHIP.doorX1, 3.7, 3.98, 4.3);
+      this.col(-7.4, -7.0, -4.3, -ENGINE_ROOM.dw); this.col(-7.4, -7.0, ENGINE_ROOM.dw, 4.3); this.col(-7.4, 3.7, -4.3, -3.98); this.col(-7.4, SHIP.doorX0, 3.98, 4.3); this.col(SHIP.doorX1, 3.7, 3.98, 4.3);
       this.col(3.5, 3.72, -4.3, -1.1); this.col(3.5, 3.72, 1.1, 4.3);
       this.buildCockpit();
       this.buildBay();
       this.buildBayDetail();
       this.buildBayUpgrade();
+      this.buildEngineRoom();
       this.buildCockpitDetail();
       this.buildHull();
       this.buildAirlock();
@@ -1340,8 +1347,6 @@ const Ship = (() => {
         for (const dz of [-0.95, 0.95]) this.box(0.05, 2.2, 0.05, dm, -6.3, 1.1, z + dz);
         this.col(-7.05, -6.25, z - 1.0, z + 1.0);
       }
-      this.box(1.1, 2.3, 0.06, MATS.get('door'), -7.03, 1.15, 0, Math.PI / 2);
-      { const hw = []; DoorKit.lever(hw, 1.1, 0.06); DoorKit.hinges(hw, 2.3); const m = DoorKit.mesh(DoorKit.place(hw, mat(-0.55, 0, 0))); m.position.set(-7.03, 0, 0); m.rotation.y = Math.PI / 2; this.group.add(m); }
       const es = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.22), new THREE.MeshBasicMaterial({ map: TEX.sign('ENGINE ROOM', { w: 256, h: 64, size: 30, bg: '#1b1b18', fg: '#d0a040' }) }));
       es.position.set(-6.99, 2.5, 0); es.rotation.y = Math.PI / 2; this.group.add(es);
       // the crew's corner under the starboard porthole: a padded bench on a steel frame, a table bolted to the deck, and
@@ -1601,6 +1606,79 @@ const Ship = (() => {
     // ---------- the bay, lived in: padded insulation blankets on the upper walls, perforated ceiling panels, deck
     // hatches and oil stains, and the things a crew piles up (a clock that keeps site time, the coffee machine, an
     // axe case, a pegboard missing half its tools, the Company's posters, an overflowing bin) ----------
+    // The engine room, through the door in the bay's back wall: a narrow steel room in the stern with the jump drive
+    // lying along it on its cradles (its rings glow by how it's holding up), and the service panel on the port wall,
+    // where you pay to have it serviced or fit a bigger one (see DRIVE). Its door swings out into the bay.
+    buildEngineRoom() {
+      const E = ENGINE_ROOM, D = 'darkmetal', SB = 'steelBolt', wallS = MATS.rep('metal', 0.34, 0.34);
+      const L = E.x1 - E.x0, cx = (E.x0 + E.x1) / 2, W = E.hz * 2;
+      // the room's shell: deck plate under a grating, walls, ceiling, and the doorway's frame
+      this.box(L, 0.1, W, MATS.get('darkmetal'), cx, -0.06, 0);
+      this.box(L - 0.1, 0.02, W - 0.1, MATS.rep('grate', L, W), cx, 0.005, 0);
+      this.sheet(this.box(L + 0.1, 0.1, W + 0.2, wallS, cx, H + 0.05, 0));
+      for (const s of [-1, 1]) this.sheet(this.box(L + 0.1, H, 0.1, wallS, cx, H / 2, s * (E.hz + 0.05)));
+      this.sheet(this.box(0.1, H, W + 0.2, wallS, E.x0 - 0.05, H / 2, 0));
+      for (const s of [-1, 1]) this.pb(D, 0.36, E.dh, 0.05, -7.2, E.dh / 2, s * (E.dw - 0.025));
+      this.pb(D, 0.36, 0.05, E.dw * 2, -7.2, E.dh - 0.025, 0);
+      this.pb('hazard', 0.3, 0.012, E.dw * 2 - 0.1, -7.2, 0.006, 0);
+      // ribs round the room, and the conduit runs along its walls
+      for (const x of [E.x0 + 0.5, cx, E.x1 - 0.45]) {
+        for (const s of [-1, 1]) this.pb(D, 0.08, H, 0.05, x, H / 2, s * (E.hz - 0.025));
+        this.pb(D, 0.08, 0.06, W, x, H - 0.03, 0);
+      }
+      for (const s of [-1, 1]) for (const y of [2.55, 2.75]) this.pc(s < 0 ? D : 'rust', 0.03, 0.03, L, cx, y, s * (E.hz - 0.08), 0, 0, Math.PI / 2, 8);
+      // the drive: a long drum on two cradles, banded, with three coils that glow and a lens at its forward end
+      const dx0 = -10.3, dx1 = -8.3, dy = 1.25, dr = 0.55, dc = (dx0 + dx1) / 2, len = dx1 - dx0;
+      this.cm.glowCore = new THREE.MeshBasicMaterial({ color: 0x46ffa8 });
+      this.pc(D, dr, dr, len, dc, dy, 0, 0, 0, Math.PI / 2, 32);
+      for (const x of [dx0, dx1]) { this.pc(SB, dr + 0.06, dr + 0.06, 0.1, x, dy, 0, 0, 0, Math.PI / 2, 32); for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; this.pc(SB, 0.018, 0.018, 0.14, x, dy + Math.cos(a) * (dr + 0.02), Math.sin(a) * (dr + 0.02), 0, 0, Math.PI / 2, 6); } }
+      for (const x of [dx0 + 0.45, dc, dx1 - 0.45]) { this.pt('glowCore', dr + 0.025, 0.03, x, dy, 0, 0, Math.PI / 2, 0, 32); for (const o of [-0.09, 0.09]) this.pt(SB, dr + 0.015, 0.02, x + o, dy, 0, 0, Math.PI / 2, 0, 32); }
+      this.pc(D, 0.36, 0.42, 0.1, dx1 + 0.08, dy, 0, 0, 0, Math.PI / 2, 28); this.pc('glowCore', 0.26, 0.26, 0.02, dx1 + 0.135, dy, 0, 0, 0, Math.PI / 2, 28);
+      this.pt(SB, 0.3, 0.025, dx1 + 0.14, dy, 0, 0, Math.PI / 2, 0, 28);
+      for (const x of [dx0 + 0.3, dx1 - 0.3]) { this.pb(D, 0.2, dy - 0.35, 1.0, x, (dy - 0.35) / 2, 0); this.pb('hazard', 0.21, 0.08, 1.01, x, 0.14, 0); this.pb(D, 0.3, 0.05, 1.2, x, 0.025, 0); for (const z of [-0.5, 0.5]) this.pc(SB, 0.025, 0.025, 0.03, x, 0.06, z, 0, 0, 0, 8); }
+      // what feeds it: two fat lines up into the ceiling and a cable loom down the far side
+      for (const z of [-0.3, 0.3]) this.tube('rust', [V(dc - 0.5, dy + dr - 0.05, z), V(dc - 0.5, dy + dr + 0.4, z), V(dc - 0.8, H - 0.3, z * 1.8), V(dc - 0.8, H + 0.05, z * 1.8)], 0.06, 16, 8);
+      this.tube('black', [V(dx0 + 0.2, dy - 0.2, -dr + 0.05), V(dx0 + 0.1, 0.4, -0.9), V(dx0 + 0.6, 0.06, -1.2), V(E.x1 - 0.5, 0.06, -1.3)], 0.035, 24, 6);
+      // (its name, between the first two coils, on both flanks)
+      for (const s of [-1, 1]) this.stencil('JUMP DRIVE', 0.3, 0.05, (dx0 + 0.45 + dc) / 2, dy, s * (dr + 0.006), s < 0 ? Math.PI : 0, '#d0a040');
+      this.col(dx0 - 0.1, dx1 + 0.2, -0.66, 0.66);
+      // its service panel on the port wall: a screen (mark, condition, range, what a service and the next drive cost),
+      // and two big buttons, SERVICE and UPGRADE
+      const px = -7.95, pz = -E.hz + 0.03, py = 1.35;
+      this.pb('painted', 0.64, 0.84, 0.06, px, py, pz);
+      this.pb('black', 0.52, 0.34, 0.01, px, py + 0.17, pz + 0.035);
+      this.engCanvas = TEX.canvas(256, 160); this.engTex = new THREE.CanvasTexture(this.engCanvas[0]); this.engTex.colorSpace = THREE.SRGBColorSpace;
+      this.engScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.3), new THREE.MeshBasicMaterial({ map: this.engTex })); this.engScreen.position.set(px, py + 0.17, pz + 0.042); this.group.add(this.engScreen);
+      for (const [bx, m, t] of [[px - 0.16, 'glowGreen', 'SERVICE'], [px + 0.16, 'glowAmber', 'UPGRADE']]) {
+        this.pc(D, 0.06, 0.06, 0.03, bx, py - 0.2, pz + 0.04, Math.PI / 2, 0, 0, 16); this.pc(m, 0.045, 0.045, 0.03, bx, py - 0.2, pz + 0.06, Math.PI / 2, 0, 0, 16);
+        this.stencil(t, 0.2, 0.04, bx, py - 0.31, pz + 0.032, 0, '#e8e2d0');
+      }
+      this.stencil('DRIVE SERVICE', 0.4, 0.05, px, py + 0.38, pz + 0.032, 0, '#d0a040');
+      this.pc(D, 0.025, 0.025, H - py - 0.42, px + 0.26, (H + py + 0.42) / 2, pz - 0.005, 0, 0, 0, 8);
+      this.enginePanel = V(px, py, pz + 0.3);
+      this.interact.push({ kind: 'engRepair', x: px - 0.16, y: py - 0.2, z: pz + 0.06, r: 0.1 });
+      this.interact.push({ kind: 'engUpgrade', x: px + 0.16, y: py - 0.2, z: pz + 0.06, r: 0.1 });
+      this.col(px - 0.34, px + 0.34, -E.hz - 0.1, pz + 0.05);
+      // its lamp: a caged bulb on the ceiling
+      this.pc(D, 0.12, 0.14, 0.06, -8.9, H - 0.03, 0.9, 0, 0, 0, 14); this.ps('glowWarm', 0.06, -8.9, H - 0.12, 0.9, 1, 1, 1, 10);
+      for (let i = 0; i < 4; i++) { const a = (i / 4) * TAU; this.pb(D, 0.008, 0.14, 0.008, -8.9 + Math.cos(a) * 0.08, H - 0.12, 0.9 + Math.sin(a) * 0.08); }
+      this.engLamp = { x: -8.9, y: H - 0.25, z: 0.9, color: 0xffc890, power: 0.5, state: 'on', zone: 'out', range: 4.5, lit: 1, ship: true, phase: 4 };
+      this.lights.push(this.engLamp);
+      // the walls round the room (the stern's skin keeps people outside out; this keeps the crew in here in)
+      this.col(E.x0 - 0.2, E.x1, -E.hz - 0.2, -E.hz); this.col(E.x0 - 0.2, E.x1, E.hz, E.hz + 0.2); this.col(E.x0 - 0.2, E.x0, -E.hz, E.hz);
+      // the door: hinged on the starboard side of the doorway, it swings out into the bay to lie along the wall there
+      const g = new THREE.Group(); g.position.set(-7.03, 0, E.dw - 0.05); g.rotation.y = Math.PI / 2; this.group.add(g);
+      const leafGeo = new THREE.BoxGeometry(1.1, 2.3, 0.06); leafGeo.translate(0.55, 1.15, 0);
+      this.mesh(leafGeo, MATS.get('door'), g);
+      { const hw = []; DoorKit.lever(hw, 1.1, 0.06); DoorKit.hinges(hw, 2.3); g.add(DoorKit.mesh(hw)); }
+      this.edoor = { open: false, t: 0, g };
+      this.col(-7.4, -7.0, -E.dw, E.dw, 'edoor');
+      this.col(-7.05, -5.88, E.dw - 0.12, E.dw + 0.02, 'edoorOpen');
+      this.interact.push({ kind: 'edoor', x: -6.96, y: 1.0, z: -0.45, r: 0.2 });
+      this.interact.push({ kind: 'edoor', x: -7.12, y: 1.0, z: -0.45, r: 0.2 });
+      this.interact.push({ kind: 'edoor', when: 'open', x: -6.05, y: 1.0, z: E.dw - 0.05, r: 0.25 });
+      this.setDrive(DRIVE.fresh());
+    }
     buildBayUpgrade() {
       const D = 'darkmetal', SB = 'steelBolt';
       // insulation blankets between the ribs, above the bump rail, trimmed top and bottom; holes round the portholes
@@ -2091,7 +2169,7 @@ const Ship = (() => {
       // people outside walk round the skin, not through it: boxes stepping along its plan (the cabin's own walls, inside,
       // keep theirs)
       const wmax = (a, b) => { let m = 0; for (let i = 0; i <= 4; i++) m = Math.max(m, hullSec(lerp(a, b, i / 4)).A); return m + 0.05; };
-      for (let i = 0; i < 9; i++) { const a = lerp(HULL.x0, -7.4, i / 9), b = lerp(HULL.x0, -7.4, (i + 1) / 9), w = wmax(a, b); this.col(a, b, -w, w); }
+      for (let i = 0; i < 9; i++) { const a = lerp(HULL.x0, -7.4, i / 9), b = lerp(HULL.x0, -7.4, (i + 1) / 9), w = wmax(a, b); this.col(a, b, -w, w, 'tail'); }
       const wb = wmax(-7.4, 3.7);
       this.col(-7.4, 3.7, -wb, -4.17); this.col(-7.4, DOOR.x0, 4.17, wb); this.col(DOOR.x1, 3.7, 4.17, wb);
       for (let i = 0; i < 9; i++) { const a = lerp(3.7, CK.x1, i / 9), b = lerp(3.7, CK.x1, (i + 1) / 9), w = wmax(a, b), z0 = halfAt(a) + 0.36; this.col(a, b, z0, w); this.col(a, b, -w, -z0); }
@@ -3950,7 +4028,7 @@ const Ship = (() => {
           g.font = '15px "Share Tech Mono", monospace'; g.fillText('NAV // ' + status, 10, 18);
         } else if (s.kind === 1) {
           g.font = '15px "Share Tech Mono", monospace'; g.fillStyle = '#ffb060'; g.fillText('SHIP STATUS', 10, 18);
-          const rows = [['HULL', 0.82], ['FUEL', 0.41 + Math.sin(t * 0.1) * 0.01], ['O2', 0.97], ['PWR', 0.66 + Math.sin(t * 2.3) * 0.03]];
+          const rows = [['HULL', 0.82], ['DRIVE', this.driveCond ?? 1], ['O2', 0.97], ['PWR', 0.66 + Math.sin(t * 2.3) * 0.03]];
           rows.forEach(([n, v], i) => { g.fillStyle = '#ffb060'; g.fillText(n, 10, 48 + i * 26); g.fillStyle = 'rgba(255,176,96,.25)'; g.fillRect(70, 38 + i * 26, 170, 12); g.fillStyle = v < 0.5 ? '#ff5040' : '#ffb060'; g.fillRect(70, 38 + i * 26, 170 * v, 12); });
         } else {
           g.font = '14px "Share Tech Mono", monospace'; g.fillStyle = '#7dff9a';
@@ -3965,10 +4043,12 @@ const Ship = (() => {
     inside(x, y, z) {
       if (y < -1.5 || y > H + 0.5) return false;
       if (x > -7.05 && x < 3.6 && Math.abs(z) < 4) return true;
+      // (the engine room, and its doorway through the back wall)
+      if (x > ENGINE_ROOM.x0 && x <= -7.05 && Math.abs(z) < (x > ENGINE_ROOM.x1 ? ENGINE_ROOM.dw : ENGINE_ROOM.hz) && y < (x > ENGINE_ROOM.x1 ? ENGINE_ROOM.dh : H) + 0.5) return true;
       return x >= 3.6 && x < 8.15 && Math.abs(z) < halfAt(x);
     }
     // the deck (and the hatch's sill out to the skin)
-    onFootprint(x, z) { return (x > -7.4 && x < 3.7 && Math.abs(z) < 4.3) || (x >= 3.7 && x < 8.45 && Math.abs(z) < halfAt(x) + 0.12) || (x > DOOR.x0 && x < DOOR.x1 && z >= 4.3 && z < RAMP.z0); }
+    onFootprint(x, z) { return (x > -7.4 && x < 3.7 && Math.abs(z) < 4.3) || (x > ENGINE_ROOM.x0 && x <= -7.4 && Math.abs(z) < ENGINE_ROOM.hz) || (x >= 3.7 && x < 8.45 && Math.abs(z) < halfAt(x) + 0.12) || (x > DOOR.x0 && x < DOOR.x1 && z >= 4.3 && z < RAMP.z0); }
     rampAt(x, z) { const run = RAMP.len * Math.cos(RAMP.ang); return x > DOOR.x0 && x < DOOR.x1 && z >= RAMP.z0 && z < RAMP.z0 + run ? RAMP.y0 - (z - RAMP.z0) * Math.tan(RAMP.ang) : null; }
     collide(p, rad) {
       let hit = false;
@@ -3978,6 +4058,11 @@ const Ship = (() => {
         if (c.tag === 'door' && this.door.t > 0.6 && !this.airborne) continue;
         if (c.tag === 'idoor' && this.idoor.t > 0.6) continue;
         if (c.tag === 'rover' && !Rover.owned) continue;
+        // (the engine room's door: shut, it fills the doorway; open, it stands out into the bay along its hinge side)
+        if (c.tag === 'edoor' && this.edoor.t > 0.6) continue;
+        if (c.tag === 'edoorOpen' && this.edoor.t < 0.4) continue;
+        // (the stern's outside skin, for people walking round it, isn't in the way of someone in the engine room)
+        if (c.tag === 'tail' && p.y > -0.6 && p.y < H && p.x > ENGINE_ROOM.x0 - 0.2 && Math.abs(p.z) < ENGINE_ROOM.hz + 0.2) continue;
         if (circleBox(p, rad, c.x0, c.x1, c.z0, c.z1)) hit = true;
       }
       for (const o of this.obbs) if (obbCollide(p, rad, o)) hit = true;
@@ -4010,6 +4095,9 @@ const Ship = (() => {
       this.idoor.t = damp(this.idoor.t, it, 3.6, dt); if (Math.abs(this.idoor.t - it) < 0.003) this.idoor.t = it;
       const hw = (AIRLOCK.ix1 - AIRLOCK.ix0) / 2;
       for (const L of this.idoorLeaves) L.g.position.x = L.x0 + L.s * hw * sstep(0, 1, this.idoor.t);
+      // the engine room's door swings out into the bay on its hinges; the drive's core glows by how it's holding up
+      { const E = this.edoor, et = E.open ? 1 : 0; E.t = damp(E.t, et, 3.0, dt); if (Math.abs(E.t - et) < 0.003) E.t = et; E.g.rotation.y = Math.PI / 2 - 1.5 * sstep(0, 1, E.t); }
+      this.updateDrive(dt, time);
       // blast shutters: they slam down fast (speeding up as they fall, seating with a bang) and grind back up slowly
       {
         const st = this.shut;
@@ -4063,6 +4151,42 @@ const Ship = (() => {
     pullLever() { this.leverT = 1; }
     pullJump() { this.jumpT = 1; }
     // the jump lever's lamp: lit green while a course is plotted
+    // the jump drive's state (DRIVE in items.js; e is the run's engine): the core's glow, the service panel's screen,
+    // and the DRIVE row of the cockpit's status screen
+    setDrive(e) {
+      this.drive = e; this.driveCond = DRIVE.cond(e) / 100;
+      const c = DRIVE.cond(e);
+      this.coreColor = new THREE.Color(e.wear < 1 ? 0x46ffa8 : DRIVE.failing(e) ? 0xff3a24 : c < 60 ? 0xff9a2a : 0xe8d04a);
+      this.drawEnginePanel();
+    }
+    drawEnginePanel() {
+      const e = this.drive; if (!e || !this.engCanvas) return;
+      const g = this.engCanvas[1], mark = DRIVE.tiers[e.tier], next = DRIVE.tiers[e.tier + 1], c = DRIVE.cond(e), fail = DRIVE.failing(e);
+      const amber = '#ffb060', col = e.wear < 1 ? '#7dff9a' : fail ? '#ff5040' : amber;
+      g.fillStyle = '#020a05'; g.fillRect(0, 0, 256, 160);
+      g.font = '16px "Share Tech Mono", monospace'; g.textBaseline = 'alphabetic';
+      g.fillStyle = amber; g.fillText('JUMP DRIVE  ' + mark.name.toUpperCase(), 10, 20);
+      g.fillStyle = 'rgba(255,176,96,.25)'; g.fillRect(10, 30, 236, 16); g.fillStyle = col; g.fillRect(10, 30, 236 * c / 100, 16);
+      g.fillStyle = col; g.fillText(c + '%  ' + (e.wear < 1 ? 'SERVICED' : fail ? 'FAILING' : 'SERVICE DUE'), 10, 66);
+      g.fillStyle = amber; g.fillText('RANGE ' + DRIVE.bands[DRIVE.reach(e)], 10, 88);
+      g.fillStyle = e.wear < 1 ? 'rgba(125,255,154,.5)' : '#7dff9a'; g.fillText(e.wear < 1 ? 'SERVICE  --' : 'SERVICE  $' + DRIVE.cost(e), 10, 116);
+      g.fillStyle = next ? amber : 'rgba(255,176,96,.5)'; g.fillText(next ? 'UPGRADE  ' + next.name.toUpperCase() + ' $' + next.price : 'UPGRADE  --', 10, 140);
+      for (let y = 0; y < 160; y += 3) { g.fillStyle = 'rgba(0,0,0,.3)'; g.fillRect(0, y, 256, 1); }
+      this.engTex.needsUpdate = true;
+    }
+    updateDrive(dt, time) {
+      const M = this.cm.glowCore; if (!M || !this.coreColor) return;
+      // (a serviced core breathes slowly; a worn one wavers; a failing one stutters)
+      const e = this.drive || DRIVE.fresh(), fail = DRIVE.failing(e);
+      const k = fail ? (Math.sin(time * 23) > 0.3 || Math.sin(time * 7.1) > 0.85 ? 0.25 : 1) : e.wear >= 1 ? 0.75 + 0.25 * Math.sin(time * 5.3) * Math.sin(time * 1.7) : 0.85 + 0.15 * Math.sin(time * 1.6);
+      M.color.copy(this.coreColor).multiplyScalar(k);
+      // (the room's lamp only counts while you could see its light: the door open, or you in there)
+      if (this.engLamp) {
+        let inRoom = false;
+        if (typeof R !== 'undefined' && R.camera) { const q = this.group.worldToLocal(_eq.copy(R.camera.position)); inRoom = q.x < ENGINE_ROOM.x1 + 0.3 && q.x > ENGINE_ROOM.x0 && Math.abs(q.z) < ENGINE_ROOM.hz + 0.1; }
+        this.engLamp.state = inRoom || this.edoor.t > 0.05 ? 'on' : 'off';
+      }
+    }
     setCourse(on) { if (this.jumpLamp) this.jumpLamp.color.set(on ? 0x46ffa8 : 0x0c2a1c); }
     setFlood(on) { this.flood.intensity = on ? 900 : 0; this.floodLens.material.color.set(on ? 0xfff6e0 : 0x222222); }
     setEngines(f) { for (const gl of this.engineGlows) gl.material.color.setRGB(0.2 + f * 0.8, 0.07 + f * 0.4, 0.03 + f * 0.1); }

@@ -3578,6 +3578,7 @@ const ITEMS = {
   chem: { name: 'Chem Light', kind: 'tool', price: 6, weight: 0.1, battery: 420, chem: true, lamp: { color: 0x8cff7c, power: 0.5, range: 7, y: 0.03 }, desc: 'Snap it and it glows green for about seven minutes. Toss it ahead to see what is there, or leave a trail home: each one carries a locator tag, so a lit one shows on the map aboard. One use.' },
   // (a can of marking paint: hold the click and it sprays where you're looking, on a wall, a floor, a door; everyone sees
   // it, and it stays all day. Each can is its own colour. The bar under it in your pockets is the paint left.)
+  wedge: { name: 'Door Wedge', kind: 'tool', price: 5, weight: 0.2, wedge: true, desc: 'A heavy rubber wedge. Set it down in a doorway (G) and the door stays as it is: open, so nothing knocks it shut behind you, or shut, so whatever is after you has to shove it loose first. Pick it up to free the door.' },
   spray: { name: 'Spray Paint', kind: 'tool', price: 14, weight: 0.5, battery: 1, paint: true, desc: 'High-visibility marking paint. Hold the click to spray where you are looking: arrows, crosses, the way out. Each can is its own colour.' },
   // ---- snacks & drinks (left click to have it) ----
   cola: { name: 'Kick Cola', kind: 'food', price: 10, weight: 0.4, desc: 'Warm, flat, mostly sugar. Your legs keep going a while longer.' },
@@ -3635,14 +3636,14 @@ const ITEM_MAT = {
   bell: 'tin', candelabra: 'tin', watch: 'tin', horn: 'tin', kettle: 'tin', trophy: 'tin', lantern: 'tin', toy: 'tin', flashlight: 'tin', proflash: 'tin', stun: 'tin', cola: 'tin', nightshift: 'tin', mystery: 'tin', camera: 'tin', lamp: 'tin',
   flask: 'glass', jar: 'glass', bottle: 'glass', vase: 'porcelain', mask: 'porcelain', doll: 'porcelain',
   painting: 'wood', radio: 'wood', globe: 'wood', skull: 'bone',
-  phone: 'plastic', walkie: 'plastic', chem: 'plastic', spray: 'tin', tracker: 'plastic', mappad: 'plastic', battery: 'plastic', meter: 'plastic', circuit: 'plastic',
+  phone: 'plastic', walkie: 'plastic', chem: 'plastic', spray: 'tin', wedge: 'soft', tracker: 'plastic', mappad: 'plastic', battery: 'plastic', meter: 'plastic', circuit: 'plastic',
   teddy: 'soft', gift: 'soft', cash: 'soft', ration: 'soft', bomb: 'soft',
 };
 // flashlight beam intensity per unit of light power (yours and your crewmates')
 const FLASH_K = 75;
 // what the Company actually pays out per listed value (store prices are unaffected)
 const SCRAP_SCALE = 0.55;
-const SHOP_TOOLS = ['flashlight', 'proflash', 'shovel', 'walkie', 'stun', 'chem', 'spray', 'tracker', 'mappad', 'cola', 'ration', 'nightshift'];
+const SHOP_TOOLS = ['flashlight', 'proflash', 'shovel', 'walkie', 'stun', 'chem', 'spray', 'wedge', 'tracker', 'mappad', 'cola', 'ration', 'nightshift'];
 // What eating or drinking does. Timed perks run on your own body (stamina, legs, eyes); healing goes through the host.
 //   drain: stamina use x, regen: stamina recovery x, speed: x, light: exposure x, sway: queasy camera sway
 const PERKS = {
@@ -3858,6 +3859,14 @@ const ItemMeshes = (() => {
       add(g, cyl(0.016, 0.033, 0.025, 18), m.steel(), 0, 0.182, 0);
       add(g, cyl(0.009, 0.009, 0.014, 10), M('rubber', { color: 0x151515, roughness: 0.9 }), 0, 0.2, 0);
       add(g, cyl(0.002, 0.002, 0.006, 6), m.dsteel(), 0, 0.205, 0.008, Math.PI / 2, 0, 0);
+    },
+    // a door wedge: a slab of dark orange rubber, ridged on the slope so a boot can kick it home
+    wedge(g) {
+      const sh = new THREE.Shape(); sh.moveTo(-0.07, 0); sh.lineTo(0.07, 0); sh.lineTo(0.07, 0.035); sh.closePath();
+      const geo = new THREE.ExtrudeGeometry(sh, { depth: 0.05, bevelEnabled: false }); geo.translate(0, 0, -0.025);
+      const rub = M('wedgeRubber', { color: 0x9a3c12, roughness: 0.85 });
+      add(g, geo, rub);
+      for (let k = 0; k < 4; k++) add(g, box(0.004, 0.003, 0.05), M('rubber', { color: 0x151515, roughness: 0.9 }), -0.03 + k * 0.025, 0.0075 + (k * 0.025 + 0.04) * 0.25, 0, 0, 0, Math.atan2(0.035, 0.14));
     },
     // a chem light: a frosted plastic tube with the glow in it, black caps on both ends and a ring to hang it by; it lies
     // on its side where it's dropped
@@ -4563,6 +4572,7 @@ const HOLD = {
   walkie: { p: [0.22, -0.28, -0.42], r: [0.2, 0, 0] },
   stun: { p: [0.24, -0.28, -0.45], r: [0, 0, 0] },
   // (held upright in the fist, the glow showing over your knuckles)
+  wedge: { p: [0.2, -0.25, -0.45], r: [0.3, 0.4, 0], fist: true },
   chem: { p: [0.2, -0.24, -0.45], r: [0, 0.3, 1.35], fist: true },
   // (held out ahead of you, nozzle forward, the way you'd aim it)
   spray: { p: [0.2, -0.27, -0.5], r: [-0.25, 0, 0], fist: true },
@@ -23403,6 +23413,8 @@ const G = {
         if (Math.hypot(d.x - at.x, d.z - at.z) > 4.5) return;
         if (G.now - (d.lastT || 0) < 350) return;
         d.lastT = G.now;
+        // wedged: it gives a thump against the rubber and stays as it is
+        if (G.doorWedge(d)) { G.emitSound('thud', new THREE.Vector3(d.x, d.y + 1, d.z), { vol: 0.6 }); return; }
         const dir = G.doorDirFrom(d, at), fac = G.fac, by = new THREE.Vector3(d.x, d.y + 1, d.z);
         // opening, the handle goes down and the latch clicks back first; a moment later the door swings
         if (!d.open) {
@@ -23749,14 +23761,32 @@ const G = {
   },
   // doors swing away from whoever pushes them: +1 into the room, -1 into the corridor
   doorDirFrom(d, p) { return (p.x - d.x) * d.nx + (p.z - d.z) * d.nz > 0 ? -1 : 1; },
+  // a door wedge lying in a doorway (set down on the floor within a step of its middle) holds the door as it is
+  doorWedge(d) {
+    if (!d || d.broken) return null;
+    for (const it of G.items.values()) if (ITEMS[it.type].wedge && it.holder == null && it.basket == null && Math.abs(it.pos.y - d.y) < 1 && Math.hypot(it.pos.x - d.x, it.pos.z - d.z) < 0.95) return it;
+    return null;
+  },
   monsterOpenDoor(m, door, bash) {
     if (door.open || G.now - (door.lastT || 0) < 600) return;
     door.lastT = G.now;
+    // wedged shut: it shoulders the door, and the wedge gives a little each time until it skids out across the floor
+    const w = G.doorWedge(door);
+    if (w) {
+      const by = new THREE.Vector3(door.x, door.y + 1, door.z);
+      G.emitSound('door_slam', by, { vol: 0.8 }); G.addNoise(by, 14, 'in', null, 'bang', m && m.id);
+      if ((door.shoved = (door.shoved || 0) + 1) < 5) return;
+      door.shoved = 0;
+      const s = G.doorDirFrom(door, m.pos), f = G.fac;
+      let x = w.pos.x + door.nx * s * 1.4, z = w.pos.z + door.nz * s * 1.4;
+      if (!f.floorAt(f.ti(x), f.tj(z))) { x = w.pos.x + door.nx * s * 0.9; z = w.pos.z + door.nz * s * 0.9; }
+      G.emit({ e: 'drop', item: w.id, x, y: f.floorY(x, z, w.pos.y), z, ry: Math.random() * TAU, inShip: false, toss: 0.35, o: [w.pos.x, w.pos.y + 0.05, w.pos.z] });
+    }
     G.emit({ e: 'door', id: door.id, open: true, bash: !!bash, dir: G.doorDirFrom(door, m.pos) });
   },
   // a creature brushing past an open door's leaf (not the doorway it's going through) knocks it shut behind it
   monsterShoveDoor(m, door) {
-    if (!door.open || door.broken || door.latch || G.now - (door.lastT || 0) < 600) return;
+    if (!door.open || door.broken || door.latch || G.now - (door.lastT || 0) < 600 || G.doorWedge(door)) return;
     door.lastT = G.now;
     G.emit({ e: 'door', id: door.id, open: false, dir: door.dir });
   },
@@ -25154,7 +25184,7 @@ const G = {
       out.push({ kind: 'item', ref: it, x: it.vis.x, y: it.vis.y + (d.twoHanded ? d.tall || 0.3 : 0.12), z: it.vis.z, r: d.twoHanded ? 0.55 : 0.32, pen: it.box != null ? -0.9 : 0, label: 'Pick up ' + d.name, value: d.kind === 'scrap' ? it.value : 0 });
     }
     if (me.zone === 'in' && G.fac) {
-      for (const d of G.fac.doors) if (!d.broken && Math.hypot(d.x - me.pos.x, d.z - me.pos.z) < 3.2) out.push({ kind: 'door', ref: d, x: d.x, y: d.y + 1.2, z: d.z, r: 0.75, label: d.open ? 'Close door' : 'Open door' });
+      for (const d of G.fac.doors) if (!d.broken && Math.hypot(d.x - me.pos.x, d.z - me.pos.z) < 3.2) out.push({ kind: 'door', ref: d, x: d.x, y: d.y + 1.2, z: d.z, r: 0.75, label: G.doorWedge(d) ? (d.open ? 'Wedged open' : 'Wedged shut') : d.open ? 'Close door' : 'Open door' });
       for (const c of G.fac.containers) {
         if (Math.abs(c.x - me.pos.x) > 3 || Math.abs(c.z - me.pos.z) > 3) continue;
         const f = G.fac.containerFront(c), name = c.kind === 'locker' ? 'locker' : 'cabinet';
@@ -25212,7 +25242,7 @@ const G = {
         G.request({ a: 'pick', item: t.ref.id, slot });
         break;
       }
-      case 'door': G.request({ a: 'door', id: t.ref.id }); break;
+      case 'door': if (G.doorWedge(t.ref)) { HUD.toast(t.ref.open ? 'Wedged open: lift the wedge first' : 'Wedged shut: lift the wedge first'); SFX.play('thud', new THREE.Vector3(t.ref.x, t.ref.y + 1, t.ref.z), { vol: 0.5 }); break; } G.request({ a: 'door', id: t.ref.id }); break;
       case 'box': G.request({ a: 'box', id: t.ref.id }); break;
       case 'exit': {
         if (!G.ext) return;

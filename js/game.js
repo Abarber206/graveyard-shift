@@ -1411,6 +1411,8 @@ const G = {
         if (Math.hypot(d.x - at.x, d.z - at.z) > 4.5) return;
         if (G.now - (d.lastT || 0) < 350) return;
         d.lastT = G.now;
+        // wedged: it gives a thump against the rubber and stays as it is
+        if (G.doorWedge(d)) { G.emitSound('thud', new THREE.Vector3(d.x, d.y + 1, d.z), { vol: 0.6 }); return; }
         const dir = G.doorDirFrom(d, at), fac = G.fac, by = new THREE.Vector3(d.x, d.y + 1, d.z);
         // opening, the handle goes down and the latch clicks back first; a moment later the door swings
         if (!d.open) {
@@ -1757,14 +1759,32 @@ const G = {
   },
   // doors swing away from whoever pushes them: +1 into the room, -1 into the corridor
   doorDirFrom(d, p) { return (p.x - d.x) * d.nx + (p.z - d.z) * d.nz > 0 ? -1 : 1; },
+  // a door wedge lying in a doorway (set down on the floor within a step of its middle) holds the door as it is
+  doorWedge(d) {
+    if (!d || d.broken) return null;
+    for (const it of G.items.values()) if (ITEMS[it.type].wedge && it.holder == null && it.basket == null && Math.abs(it.pos.y - d.y) < 1 && Math.hypot(it.pos.x - d.x, it.pos.z - d.z) < 0.95) return it;
+    return null;
+  },
   monsterOpenDoor(m, door, bash) {
     if (door.open || G.now - (door.lastT || 0) < 600) return;
     door.lastT = G.now;
+    // wedged shut: it shoulders the door, and the wedge gives a little each time until it skids out across the floor
+    const w = G.doorWedge(door);
+    if (w) {
+      const by = new THREE.Vector3(door.x, door.y + 1, door.z);
+      G.emitSound('door_slam', by, { vol: 0.8 }); G.addNoise(by, 14, 'in', null, 'bang', m && m.id);
+      if ((door.shoved = (door.shoved || 0) + 1) < 5) return;
+      door.shoved = 0;
+      const s = G.doorDirFrom(door, m.pos), f = G.fac;
+      let x = w.pos.x + door.nx * s * 1.4, z = w.pos.z + door.nz * s * 1.4;
+      if (!f.floorAt(f.ti(x), f.tj(z))) { x = w.pos.x + door.nx * s * 0.9; z = w.pos.z + door.nz * s * 0.9; }
+      G.emit({ e: 'drop', item: w.id, x, y: f.floorY(x, z, w.pos.y), z, ry: Math.random() * TAU, inShip: false, toss: 0.35, o: [w.pos.x, w.pos.y + 0.05, w.pos.z] });
+    }
     G.emit({ e: 'door', id: door.id, open: true, bash: !!bash, dir: G.doorDirFrom(door, m.pos) });
   },
   // a creature brushing past an open door's leaf (not the doorway it's going through) knocks it shut behind it
   monsterShoveDoor(m, door) {
-    if (!door.open || door.broken || door.latch || G.now - (door.lastT || 0) < 600) return;
+    if (!door.open || door.broken || door.latch || G.now - (door.lastT || 0) < 600 || G.doorWedge(door)) return;
     door.lastT = G.now;
     G.emit({ e: 'door', id: door.id, open: false, dir: door.dir });
   },
@@ -3162,7 +3182,7 @@ const G = {
       out.push({ kind: 'item', ref: it, x: it.vis.x, y: it.vis.y + (d.twoHanded ? d.tall || 0.3 : 0.12), z: it.vis.z, r: d.twoHanded ? 0.55 : 0.32, pen: it.box != null ? -0.9 : 0, label: 'Pick up ' + d.name, value: d.kind === 'scrap' ? it.value : 0 });
     }
     if (me.zone === 'in' && G.fac) {
-      for (const d of G.fac.doors) if (!d.broken && Math.hypot(d.x - me.pos.x, d.z - me.pos.z) < 3.2) out.push({ kind: 'door', ref: d, x: d.x, y: d.y + 1.2, z: d.z, r: 0.75, label: d.open ? 'Close door' : 'Open door' });
+      for (const d of G.fac.doors) if (!d.broken && Math.hypot(d.x - me.pos.x, d.z - me.pos.z) < 3.2) out.push({ kind: 'door', ref: d, x: d.x, y: d.y + 1.2, z: d.z, r: 0.75, label: G.doorWedge(d) ? (d.open ? 'Wedged open' : 'Wedged shut') : d.open ? 'Close door' : 'Open door' });
       for (const c of G.fac.containers) {
         if (Math.abs(c.x - me.pos.x) > 3 || Math.abs(c.z - me.pos.z) > 3) continue;
         const f = G.fac.containerFront(c), name = c.kind === 'locker' ? 'locker' : 'cabinet';
@@ -3220,7 +3240,7 @@ const G = {
         G.request({ a: 'pick', item: t.ref.id, slot });
         break;
       }
-      case 'door': G.request({ a: 'door', id: t.ref.id }); break;
+      case 'door': if (G.doorWedge(t.ref)) { HUD.toast(t.ref.open ? 'Wedged open: lift the wedge first' : 'Wedged shut: lift the wedge first'); SFX.play('thud', new THREE.Vector3(t.ref.x, t.ref.y + 1, t.ref.z), { vol: 0.5 }); break; } G.request({ a: 'door', id: t.ref.id }); break;
       case 'box': G.request({ a: 'box', id: t.ref.id }); break;
       case 'exit': {
         if (!G.ext) return;

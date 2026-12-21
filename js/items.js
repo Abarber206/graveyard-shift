@@ -16,6 +16,7 @@ const ITEMS = {
   chem: { name: 'Chem Light', kind: 'tool', price: 6, weight: 0.1, battery: 420, chem: true, lamp: { color: 0x8cff7c, power: 0.5, range: 7, y: 0.03 }, desc: 'Snap it and it glows green for about seven minutes. Toss it ahead to see what is there, or leave a trail home: each one carries a locator tag, so a lit one shows on the map aboard. One use.' },
   // (a can of marking paint: hold the click and it sprays where you're looking, on a wall, a floor, a door; everyone sees
   // it, and it stays all day. Each can is its own colour. The bar under it in your pockets is the paint left.)
+  wedge: { name: 'Door Wedge', kind: 'tool', price: 5, weight: 0.2, wedge: true, desc: 'A heavy rubber wedge. Set it down in a doorway (G) and the door stays as it is: open, so nothing knocks it shut behind you, or shut, so whatever is after you has to shove it loose first. Pick it up to free the door.' },
   spray: { name: 'Spray Paint', kind: 'tool', price: 14, weight: 0.5, battery: 1, paint: true, desc: 'High-visibility marking paint. Hold the click to spray where you are looking: arrows, crosses, the way out. Each can is its own colour.' },
   // ---- snacks & drinks (left click to have it) ----
   cola: { name: 'Kick Cola', kind: 'food', price: 10, weight: 0.4, desc: 'Warm, flat, mostly sugar. Your legs keep going a while longer.' },
@@ -73,14 +74,14 @@ const ITEM_MAT = {
   bell: 'tin', candelabra: 'tin', watch: 'tin', horn: 'tin', kettle: 'tin', trophy: 'tin', lantern: 'tin', toy: 'tin', flashlight: 'tin', proflash: 'tin', stun: 'tin', cola: 'tin', nightshift: 'tin', mystery: 'tin', camera: 'tin', lamp: 'tin',
   flask: 'glass', jar: 'glass', bottle: 'glass', vase: 'porcelain', mask: 'porcelain', doll: 'porcelain',
   painting: 'wood', radio: 'wood', globe: 'wood', skull: 'bone',
-  phone: 'plastic', walkie: 'plastic', chem: 'plastic', spray: 'tin', tracker: 'plastic', mappad: 'plastic', battery: 'plastic', meter: 'plastic', circuit: 'plastic',
+  phone: 'plastic', walkie: 'plastic', chem: 'plastic', spray: 'tin', wedge: 'soft', tracker: 'plastic', mappad: 'plastic', battery: 'plastic', meter: 'plastic', circuit: 'plastic',
   teddy: 'soft', gift: 'soft', cash: 'soft', ration: 'soft', bomb: 'soft',
 };
 // flashlight beam intensity per unit of light power (yours and your crewmates')
 const FLASH_K = 75;
 // what the Company actually pays out per listed value (store prices are unaffected)
 const SCRAP_SCALE = 0.55;
-const SHOP_TOOLS = ['flashlight', 'proflash', 'shovel', 'walkie', 'stun', 'chem', 'spray', 'tracker', 'mappad', 'cola', 'ration', 'nightshift'];
+const SHOP_TOOLS = ['flashlight', 'proflash', 'shovel', 'walkie', 'stun', 'chem', 'spray', 'wedge', 'tracker', 'mappad', 'cola', 'ration', 'nightshift'];
 // What eating or drinking does. Timed perks run on your own body (stamina, legs, eyes); healing goes through the host.
 //   drain: stamina use x, regen: stamina recovery x, speed: x, light: exposure x, sway: queasy camera sway
 const PERKS = {
@@ -296,6 +297,14 @@ const ItemMeshes = (() => {
       add(g, cyl(0.016, 0.033, 0.025, 18), m.steel(), 0, 0.182, 0);
       add(g, cyl(0.009, 0.009, 0.014, 10), M('rubber', { color: 0x151515, roughness: 0.9 }), 0, 0.2, 0);
       add(g, cyl(0.002, 0.002, 0.006, 6), m.dsteel(), 0, 0.205, 0.008, Math.PI / 2, 0, 0);
+    },
+    // a door wedge: a slab of dark orange rubber, ridged on the slope so a boot can kick it home
+    wedge(g) {
+      const sh = new THREE.Shape(); sh.moveTo(-0.07, 0); sh.lineTo(0.07, 0); sh.lineTo(0.07, 0.035); sh.closePath();
+      const geo = new THREE.ExtrudeGeometry(sh, { depth: 0.05, bevelEnabled: false }); geo.translate(0, 0, -0.025);
+      const rub = M('wedgeRubber', { color: 0x9a3c12, roughness: 0.85 });
+      add(g, geo, rub);
+      for (let k = 0; k < 4; k++) add(g, box(0.004, 0.003, 0.05), M('rubber', { color: 0x151515, roughness: 0.9 }), -0.03 + k * 0.025, 0.0075 + (k * 0.025 + 0.04) * 0.25, 0, 0, 0, Math.atan2(0.035, 0.14));
     },
     // a chem light: a frosted plastic tube with the glow in it, black caps on both ends and a ring to hang it by; it lies
     // on its side where it's dropped
@@ -1001,6 +1010,7 @@ const HOLD = {
   walkie: { p: [0.22, -0.28, -0.42], r: [0.2, 0, 0] },
   stun: { p: [0.24, -0.28, -0.45], r: [0, 0, 0] },
   // (held upright in the fist, the glow showing over your knuckles)
+  wedge: { p: [0.2, -0.25, -0.45], r: [0.3, 0.4, 0], fist: true },
   chem: { p: [0.2, -0.24, -0.45], r: [0, 0.3, 1.35], fist: true },
   // (held out ahead of you, nozzle forward, the way you'd aim it)
   spray: { p: [0.2, -0.27, -0.5], r: [-0.25, 0, 0], fist: true },

@@ -3714,7 +3714,7 @@ const G = {
       const J = JUMP, t = s.t, H = S.holeU, A = HOLE.a;
       // (first, a snapshot of the sky as it stands, for the mouth to bend; through it, the sky we're bound for)
       // (and on the next frame, one of the world we're bound for, for the mouth to show it: farShot)
-      if (!s.shot) { s.shot = true; S.holeShot = 0; S.holeFar(s.seed); H.uMode.value = 0; H.uL.value.set(HOLE.L, 0); H.uFarMix.value = 0; H.uObj.value = 0; S.holeK = null; H.uStreak.value = 0; H.uShock.value.set(0, 1); }
+      if (!s.shot) { s.shot = true; S.holeShot = 0; S.holeFar(s.seed); H.uMode.value = 0; H.uL.value.set(HOLE.L, 0); H.uFarMix.value = 0; H.uObj.value = 0; S.holeK = null; H.uStreak.value = 0; H.uFly.value = 0; H.uShock.value.set(0, 1); }
       else if (!s.objShot) { s.objShot = true; S.holeObj = G.orbitSetup(s.to); }
       if (t < J.punch) {
         const u = t / J.punch; G.fovAdd = -10 * u * u; Player.addShake(0.05 + 0.45 * u * u);
@@ -3745,8 +3745,7 @@ const G = {
           G.jumping = false; G.applyRunVisuals(); G.jumping = true; S.arrive = 0; S.arriveK = S.holeK || 14; S.turn = 1; S.holeShot = 1;
         }
         // (the throat: the far end drawing away down it as the ship goes in, then the window ahead opening out as it
-        // comes up, ours behind closing up, and between them the sky wound round the walls in rings that slide back
-        // past)
+        // comes up, ours behind closing up, and between them dark walls with the stars racing past)
         const u = (t - J.punch) / (J.drop - J.punch), go = sstep(0.08, 1, u), deep = sstep(0, 0.12, u);
         H.uL.value.set(lerp(HOLE.L, HOLE.Lin, deep) * (1 - go), HOLE.Lin * sstep(0, 0.9, u)); H.uFarMix.value = sstep(0.55, 0.97, u);
         // (the world we're bound for straight down the middle at first, settling to where it really is from where we'll
@@ -3754,7 +3753,11 @@ const G = {
         H.uFarQ.value.setFromMatrix4(_holeM.makeRotationFromQuaternion(_holeQ.setFromUnitVectors(_holeC.set(1, 0, 0), S.holeW).slerp(_holeI, sstep(0.1, 0.5, u))));
         G.fovAdd = 16 * Math.sin(Math.PI * Math.min(1, u * 1.2)); Player.addShake(0.28 + 0.15 * Math.sin(Math.PI * u) + 0.1 * Math.sin(t * 7) ** 2);
         S.stars.material.uniforms.uFade.value = 0;
-        // (the throat turning round the ship, its walls streaming past, hardest in the middle of the run through)
+        // (stars racing past: slow at first, then a rush, easing off as the far mouth comes up; their colours
+        // shifting all the way through)
+        const v = 5 + 45 * sstep(0, 0.3, u) * (1 - 0.6 * sstep(0.65, 1, u));
+        s.fly = (s.fly || 0) + v * Math.max(0, t - (s.flyT ?? t)); s.flyT = t;
+        H.uFly.value = s.fly; H.uTrail.value = 0.3 + v * 0.1; H.uHue.value = (t - J.punch) * 0.22;
         H.uTime.value = 3 + (t - J.punch) * 1.3; H.uStreak.value = 1.2 * sstep(0, 0.15, u) * (1 - sstep(0.75, 1, u));
         R.fx.warp = 0.2 + 0.07 * Math.sin(t * 3.1);
       } else {

@@ -137,9 +137,10 @@ const R = (() => {
       // re-entry: the air outside burning shimmers the view
       if (uHeat > 0.0) uv += (vec2(vnoise(uv * 14.0 + uTime * 6.0), vnoise(uv * 13.0 - uTime * 5.0)) - 0.5) * 0.006 * uHeat;
       // the jump: space bends round the ship; the view is drawn out from the middle, more and more the deeper in
+      // (straight out, not twisted round: the stars racing past carry the speed)
       if (uWarp > 0.0) {
-        float rr = length(c0), ang = uWarp * (0.05 * (1.0 - rr) * sin(uTime * 1.3) + 0.015 * sin(uTime * 4.0 + rr * 9.0));
-        uv = 0.5 + mat2(cos(ang), -sin(ang), sin(ang), cos(ang)) * (uv - 0.5) * (1.0 - uWarp * (0.22 * rr + 0.02 * sin(uTime * 5.0)));
+        float rr = length(c0);
+        uv = 0.5 + (uv - 0.5) * (1.0 - uWarp * (0.22 * rr + 0.02 * sin(uTime * 5.0)));
       }
       vec2 c = uv - 0.5;
       float ca = uFear * 0.006 + uDamage * 0.012 + uWarp * 0.018;
@@ -183,7 +184,7 @@ const R = (() => {
         col += f * uPeek;
       }
       col += texture2D(tBloom, uv).rgb * uBloom;
-      if (uWarp > 0.0) { float rr = length(c0); col += uWarp * 0.06 * smoothstep(0.25, 0.8, rr) * (0.5 + 0.5 * cos(6.2832 * (rr * 1.6 + atan(c0.y, c0.x) * 0.16 - uTime * 0.45 + vec3(0.0, 0.33, 0.67)))); }
+      if (uWarp > 0.0) { float rr = length(c0); col += uWarp * 0.06 * smoothstep(0.25, 0.8, rr) * (0.5 + 0.5 * cos(6.2832 * (rr * 0.6 - uTime * 0.35 + vec3(0.0, 0.33, 0.67)))); }
       // ...and its glow floods in around the edges of everything, flickering
       if (uHeat > 0.0) { float rr = length(c0); col += uHeatCol * uHeat * (0.55 + 0.45 * vnoise(uv * 5.0 + uTime * 3.0)) * smoothstep(0.35, 0.85, rr) * 0.6; }
       col = aces(col * uExposure);

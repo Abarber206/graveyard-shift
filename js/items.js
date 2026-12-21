@@ -14,6 +14,9 @@ const ITEMS = {
   // (a chem light: bend it and it snaps alight, a soft green that lasts a few minutes and can't be put out again; lit, a
   // left click tosses it underarm, so you can see down a corridor before you walk it, or leave a trail back to the door)
   chem: { name: 'Chem Light', kind: 'tool', price: 6, weight: 0.1, battery: 420, chem: true, lamp: { color: 0x8cff7c, power: 0.5, range: 7, y: 0.03 }, desc: 'Snap it and it glows green for about seven minutes. Toss it ahead to see what is there, or leave a trail home. One use.' },
+  // (a can of marking paint: hold the click and it sprays where you're looking, on a wall, a floor, a door; everyone sees
+  // it, and it stays all day. Each can is its own colour. The bar under it in your pockets is the paint left.)
+  spray: { name: 'Spray Paint', kind: 'tool', price: 14, weight: 0.5, battery: 1, paint: true, desc: 'High-visibility marking paint. Hold the click to spray where you are looking: arrows, crosses, the way out. Each can is its own colour.' },
   // ---- snacks & drinks (left click to have it) ----
   cola: { name: 'Kick Cola', kind: 'food', price: 10, weight: 0.4, desc: 'Warm, flat, mostly sugar. Your legs keep going a while longer.' },
   ration: { name: 'Ration Bar', kind: 'food', price: 8, weight: 0.3, desc: 'Company issue. Tastes like the box it came in. Patches you up a little.' },
@@ -70,14 +73,14 @@ const ITEM_MAT = {
   bell: 'tin', candelabra: 'tin', watch: 'tin', horn: 'tin', kettle: 'tin', trophy: 'tin', lantern: 'tin', toy: 'tin', flashlight: 'tin', proflash: 'tin', stun: 'tin', cola: 'tin', nightshift: 'tin', mystery: 'tin', camera: 'tin', lamp: 'tin',
   flask: 'glass', jar: 'glass', bottle: 'glass', vase: 'porcelain', mask: 'porcelain', doll: 'porcelain',
   painting: 'wood', radio: 'wood', globe: 'wood', skull: 'bone',
-  phone: 'plastic', walkie: 'plastic', chem: 'plastic', tracker: 'plastic', mappad: 'plastic', battery: 'plastic', meter: 'plastic', circuit: 'plastic',
+  phone: 'plastic', walkie: 'plastic', chem: 'plastic', spray: 'tin', tracker: 'plastic', mappad: 'plastic', battery: 'plastic', meter: 'plastic', circuit: 'plastic',
   teddy: 'soft', gift: 'soft', cash: 'soft', ration: 'soft', bomb: 'soft',
 };
 // flashlight beam intensity per unit of light power (yours and your crewmates')
 const FLASH_K = 75;
 // what the Company actually pays out per listed value (store prices are unaffected)
 const SCRAP_SCALE = 0.55;
-const SHOP_TOOLS = ['flashlight', 'proflash', 'shovel', 'walkie', 'stun', 'chem', 'tracker', 'mappad', 'cola', 'ration', 'nightshift'];
+const SHOP_TOOLS = ['flashlight', 'proflash', 'shovel', 'walkie', 'stun', 'chem', 'spray', 'tracker', 'mappad', 'cola', 'ration', 'nightshift'];
 // What eating or drinking does. Timed perks run on your own body (stamina, legs, eyes); healing goes through the host.
 //   drain: stamina use x, regen: stamina recovery x, speed: x, light: exposure x, sway: queasy camera sway
 const PERKS = {
@@ -283,6 +286,16 @@ const ItemMeshes = (() => {
       add(g, cyl(0.0042, 0.0085, 0.085, 8), rub, -0.017, 0.192, 0.004); add(g, sph(0.006, 6), rub, -0.017, 0.236, 0.004);
       add(g, box(0.03, 0.06, 0.006), rub, 0, 0.09, 0.021);
       add(g, box(0.005, 0.004, 0.003), m.eyeRed(), 0.022, 0.141, -0.0182);
+    },
+    // a can of marking paint: the tin in its colour, a printed band, the shoulder and the nozzle, and the cap's colour
+    // to match (seed: the can's id, which picks its colour)
+    spray(g, seed) {
+      const col = sprayCol(seed), paint = M('spray' + col, { color: col, roughness: 0.4, metalness: 0.3 }, PAINT);
+      add(g, cyl(0.033, 0.033, 0.17, 18), paint, 0, 0.085, 0);
+      add(g, cyl(0.0335, 0.0335, 0.06, 18), M('sprayBand', { color: 0xe8e2d0, roughness: 0.6 }), 0, 0.09, 0);
+      add(g, cyl(0.016, 0.033, 0.025, 18), m.steel(), 0, 0.182, 0);
+      add(g, cyl(0.009, 0.009, 0.014, 10), M('rubber', { color: 0x151515, roughness: 0.9 }), 0, 0.2, 0);
+      add(g, cyl(0.002, 0.002, 0.006, 6), m.dsteel(), 0, 0.205, 0.008, Math.PI / 2, 0, 0);
     },
     // a chem light: a frosted plastic tube with the glow in it, black caps on both ends and a ring to hang it by; it lies
     // on its side where it's dropped
@@ -843,7 +856,9 @@ const ItemMeshes = (() => {
   };
 })();
 // what a piece looks like can depend on the piece: only paintings, so far
-const itemLook = (type, id) => (type === 'painting' ? type + ':' + ((id | 0) % PAINTINGS) : type);
+const itemLook = (type, id) => (type === 'painting' ? type + ':' + ((id | 0) % PAINTINGS) : type === 'spray' ? type + ':' + ((id | 0) % SPRAY_COLS.length) : type);
+// spray paint comes in four colours, a can's own picked by its id: safety orange, chrome yellow, cyan, hot pink
+const SPRAY_COLS = [0xff5a10, 0xffcc14, 0x22d0ff, 0xff2e9a], sprayCol = (id) => SPRAY_COLS[(id | 0) % SPRAY_COLS.length];
 
 // The paintings left on the walls. Six you'd rather not have looked at, three that are almost a relief.
 const PAINTINGS = 9;
@@ -987,6 +1002,8 @@ const HOLD = {
   stun: { p: [0.24, -0.28, -0.45], r: [0, 0, 0] },
   // (held upright in the fist, the glow showing over your knuckles)
   chem: { p: [0.2, -0.24, -0.45], r: [0, 0.3, 1.35], fist: true },
+  // (held out ahead of you, nozzle forward, the way you'd aim it)
+  spray: { p: [0.2, -0.27, -0.5], r: [-0.25, 0, 0], fist: true },
   tracker: { p: [0.0, -0.26, -0.42], r: [0.6, 0, 0] },
   mappad: { p: [0.0, -0.085, -0.33], r: [1.15, 0, 0] },
   shipcam: { p: [0.34, -1.5, -0.66], r: [0.08, 0.55, 0.14] },

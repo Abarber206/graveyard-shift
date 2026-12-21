@@ -230,7 +230,7 @@ const SEC_PER_MIN = 2;
 const SPAWN_HOME = { crawler: ['machine', 'boiler', 'storage'], roach: ['storage', 'boiler', 'machine', 'lockers'], sister: ['morgue', 'lab', 'lockers', 'office'], mannequin: ['storage', 'morgue', 'lockers', 'office'], leech: ['boiler', 'machine', 'storage'] };
 const HUNTING = new Set(['charge', 'chase', 'hunt', 'drawn', 'drag']);
 const SELL_RATE = [1.0, 0.85, 0.7, 0.5];
-const PROTO = 23;
+const PROTO = 24;
 // the ship's flights between orbit and the ground (seconds, metres)
 const FLY = {
   landDur: 12, landH: 300, landRun: 190, // powered descent: from this high, this far back along the approach
@@ -574,7 +574,7 @@ const G = {
   },
   teardownSite(full) {
     G.ship.glassU.uRainK.value = 0; G.rainAt = false;
-    G.clearMarks(); Pods.clear(); G.podBusy = false; G.ship.clearSmoke(); G.mists = [];
+    G.clearMarks(); G.clearPaint(); Pods.clear(); G.podBusy = false; G.ship.clearSmoke(); G.mists = [];
     for (const m of G.monsters.values()) { R.scene.remove(m.mesh); m.dispose(); }
     G.monsters.clear();
     const disposeGroup = (g) => { if (!g) return; R.scene.remove(g); g.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); };
@@ -709,6 +709,7 @@ const G = {
       items: [...G.items.values()].map(G.iinfo),
       monsters: [...G.monsters.values()].map((m) => m.serialize()),
       nest: G.fac && G.fac.nest ? G.fac.nest.hp : null,
+      paint: G.paints,
       // (on the way down out of orbit, before the site's there: how far down)
       seq: G.mode === 'landing' && !G.round && G.seq && G.seq.kind === 'land' ? { t: +G.seq.t.toFixed(2), site: G.seq.site, h0: G.ship.glide ? +G.ship.glide.h0.toFixed(5) : null } : null,
       // 0 shut, 1 open into the room, 3 open into the corridor, 2 broken
@@ -737,6 +738,7 @@ const G = {
       s.doors.forEach((o, i) => { const d = G.fac.doors[i]; if (!d) return; if (o === 2) { G.fac.breakDoor(d); return; } d.open = !!o; d.dir = o === 3 ? -1 : 1; d.anim = o ? 1 : 0; G.fac.applyDoor(d); });
       (s.boxes || []).forEach((o, i) => { const c = G.fac.containers[i]; if (!c) return; c.open = !!o; c.anim = o ? 1 : 0; c.mesh.rotation.y = c.closedRy + c.swing * c.anim; });
       (s.blasts || []).forEach((o, i) => { const d = G.fac.blasts[i]; if (!d) return; d.open = !!o; d.anim = o ? 1 : 0; G.fac.applyBlast(d); });
+      for (const p of s.paint || []) G.addPaint(p);
       if (s.nest != null && G.fac.nest) { G.fac.nest.hp = s.nest; G.fac.nest.dead = s.nest <= 0; G.fac.nest.sag = s.nest <= 0 ? 1 : 0; }
       G.ship.space.visible = false;
     } else G.enterOrbitState();
@@ -1093,6 +1095,8 @@ const G = {
       if (e.pid === G.localId) { Player.ate(e.perk); return; }
       const p = G.players.get(e.pid); if (p) SFX.play(FOOD[e.type] ? FOOD[e.type].sound : 'can_open', p.rpos.clone().setY(p.rpos.y + 1.5), { vol: 0.7, ref: 2 });
     },
+    // a puff of spray paint landing on a wall or floor (everyone sees it, and hears the can)
+    paint(e) { G.addPaint(e); SFX.play('paint', new THREE.Vector3(e.x, e.y, e.z), { vol: 0.5 }); },
     itemState(e) { const it = G.items.get(e.id); if (it) { if (e.battery != null) it.battery = e.battery; if (e.on != null) it.on = e.on; } },
     hurt(e) {
       const p = G.players.get(e.pid); if (!p) return;
@@ -1349,6 +1353,14 @@ const G = {
         break;
       }
       case 'throw': G.hostThrow(pid, r); break;
+      case 'paint': {
+        // each puff takes a little out of the can; the mark goes where the sprayer saw the surface, within arm's reach of it
+        const it = G.items.get(r.item); if (!it || it.holder !== pid || !ITEMS[it.type].paint || it.battery <= 0 || !G.round) return;
+        const at = new THREE.Vector3(r.x, r.y, r.z); if (at.distanceTo(p.pos) > 4.5) return;
+        G.emit({ e: 'itemState', id: it.id, battery: Math.max(0, it.battery - 1 / 90) });
+        G.emit({ e: 'paint', x: +r.x.toFixed(3), y: +r.y.toFixed(3), z: +r.z.toFixed(3), n: r.n.map((v) => +v.toFixed(3)), c: sprayCol(it.id), s: (Math.random() * 1000) | 0 });
+        break;
+      }
       case 'toss': {
         // a lit chem light thrown underarm: it lands where the arc comes down and lies there glowing
         const it = G.items.get(r.item); if (!it || it.holder !== pid || !ITEMS[it.type].chem || G.playerAboard(p)) return;
@@ -1504,7 +1516,7 @@ const G = {
         break;
       }
       case 'charge': {
-        const it = G.items.get(r.item); if (!it || it.holder !== pid || !ITEMS[it.type].battery || ITEMS[it.type].chem) return;
+        const it = G.items.get(r.item); if (!it || it.holder !== pid || !ITEMS[it.type].battery || ITEMS[it.type].chem || ITEMS[it.type].paint) return;
         // it takes a while: the charger's lamps fill one by one as the cell takes the charge, a sixth at a time, and
         // it's only full once the last is lit (put it away or walk off and it keeps what it got); one thing at a time
         const now = performance.now() / 1000; if (G.charging && now - G.charging.at < 3) return;
@@ -1793,6 +1805,46 @@ const G = {
         if (d < 10 && (zone !== 'in' || G.fac.los(at.x, at.z, m.pos.x, m.pos.z, true))) { m.stun = 5.5; if (m.type === 'leech' && m.state === 'attached') m.detach(); }
       }
     } });
+  },
+  // ======================= spray paint =======================
+  // Each puff is a soft-edged splat laid flat on the surface it hit, a touch glossy and bright enough to pick out in a
+  // flashlight beam. They stay until the ship leaves the site; the newest few hundred are kept.
+  paints: [], paintGroup: null, paintMats: {},
+  addPaint(e) {
+    if (!G.paintGroup) { G.paintGroup = new THREE.Group(); G.paintGroup.name = 'paint'; R.scene.add(G.paintGroup); }
+    if (!G.paintGeo) {
+      G.paintGeo = new THREE.PlaneGeometry(1, 1);
+      // the splat: a dense middle feathering out, with spatter round its edge
+      const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+      const g = x.createRadialGradient(64, 64, 4, 64, 64, 46); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.55, 'rgba(255,255,255,0.85)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = g; x.fillRect(0, 0, 128, 128); x.fillStyle = '#fff';
+      for (let i = 0; i < 70; i++) { const a = Math.random() * TAU, d = 24 + Math.random() * 38, r = 0.6 + Math.random() * 1.8; x.globalAlpha = 0.4 + Math.random() * 0.6; x.beginPath(); x.arc(64 + Math.cos(a) * d, 64 + Math.sin(a) * d, r, 0, TAU); x.fill(); }
+      G.paintTex = new THREE.CanvasTexture(c); G.paintTex.colorSpace = THREE.SRGBColorSpace;
+    }
+    const mat = G.paintMats[e.c] || (G.paintMats[e.c] = new THREE.MeshStandardMaterial({ color: e.c, map: G.paintTex, emissive: e.c, emissiveMap: G.paintTex, emissiveIntensity: 0.12, roughness: 0.55, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
+    const m = new THREE.Mesh(G.paintGeo, mat), n = new THREE.Vector3(...e.n).normalize();
+    m.position.set(e.x, e.y, e.z).addScaledVector(n, 0.006);
+    m.lookAt(m.position.x + n.x, m.position.y + n.y, m.position.z + n.z); m.rotateZ((e.s % 360) * (Math.PI / 180));
+    m.scale.setScalar(0.24 + (e.s % 7) * 0.012); m.renderOrder = 1;
+    G.paintGroup.add(m); G.paints.push(e);
+    if (G.paints.length > 600) { G.paints.shift(); G.paintGroup.remove(G.paintGroup.children[0]); }
+  },
+  clearPaint() { if (G.paintGroup) G.paintGroup.clear(); G.paints = []; },
+  // what spray paint from the eye would land on, within arm's reach: the facility's walls and floors inside, the
+  // ground and buildings outside (not people, things, or anything see-through)
+  paintHit(eye, dir, zone) {
+    const grp = zone === 'in' ? G.fac && G.fac.group : G.ext && G.ext.group; if (!grp) return null;
+    // which floors are shown is set per view (a crew cam may have drawn last), so show them as from this eye
+    if (zone === 'in') G.fac.showFor(eye);
+    const rc = G._paintRay || (G._paintRay = new THREE.Raycaster()); rc.set(eye, dir); rc.far = 2.6; rc.camera = R.camera;
+    for (const h of rc.intersectObject(grp, true)) {
+      const o = h.object, mt = Array.isArray(o.material) ? o.material[0] : o.material;
+      if (!o.isMesh || o.isInstancedMesh || !h.face || (mt && (mt.transparent || mt.alphaTest > 0))) continue;
+      let vis = true; for (let q = o; q; q = q.parent) if (!q.visible) { vis = false; break; } if (!vis) continue;
+      const n = h.face.normal.clone().transformDirection(o.matrixWorld); if (n.dot(dir) > 0) n.negate();
+      return { p: h.point, n };
+    }
+    return null;
   },
   // where something thrown from the eye comes down: it flies off walls and ceilings inside, and stops on the floor or
   // ground (t: how long it was in the air)
@@ -2327,7 +2379,7 @@ const G = {
         if (!q) { L('INFO ON WHAT? Try STORE.', 'bad'); break; }
         const tool = SHOP_TOOLS.find((k) => k === q || norm(ITEMS[k].name).startsWith(q) || k.startsWith(q));
         const up = Object.keys(UPGRADES).find((k) => k === q || norm(UPGRADES[k].name).startsWith(q) || k.startsWith(q));
-        if (tool) { L(ITEMS[tool].name.toUpperCase() + '  —  $' + ITEMS[tool].price, 'hi'); L(ITEMS[tool].desc); L('Weight: ' + ITEMS[tool].weight + ' kg' + (ITEMS[tool].chem ? '   ·   one use' : ITEMS[tool].battery ? '   ·   battery powered' : '')); out.push({ segs: [{ t: '[ BUY ONE ]', cmd: 'buy ' + tool, c: 'btn' }, { t: '   ' }, { t: '[ BACK TO STORE ]', cmd: 'store', c: 'btn dim' }] }); }
+        if (tool) { L(ITEMS[tool].name.toUpperCase() + '  —  $' + ITEMS[tool].price, 'hi'); L(ITEMS[tool].desc); L('Weight: ' + ITEMS[tool].weight + ' kg' + (ITEMS[tool].chem ? '   ·   one use' : ITEMS[tool].paint ? '   ·   about ninety sprays' : ITEMS[tool].battery ? '   ·   battery powered' : '')); out.push({ segs: [{ t: '[ BUY ONE ]', cmd: 'buy ' + tool, c: 'btn' }, { t: '   ' }, { t: '[ BACK TO STORE ]', cmd: 'store', c: 'btn dim' }] }); }
         else if (up) { L(UPGRADES[up].name.toUpperCase() + '  —  $' + UPGRADES[up].price, 'hi'); L(UPGRADES[up].desc); out.push({ segs: [run.upgrades[up] ? { t: 'INSTALLED', c: 'dim' } : { t: '[ INSTALL ]', cmd: 'buy ' + up, c: 'btn' }, { t: '   ' }, { t: '[ BACK TO STORE ]', cmd: 'store', c: 'btn dim' }] }); }
         else L('UNKNOWN ITEM. Try STORE.', 'bad');
         break;
@@ -3088,7 +3140,7 @@ const G = {
         if (o.kind === 'jump') { if (G.flight || G.robot || G.seq || G.jumping) continue; label = G.mode !== 'orbit' ? 'Jump drive (only in orbit)' : G.run.course ? 'Jump to ' + SITES[G.run.course].name : 'Jump drive: no course plotted'; }
         if (o.kind === 'hatch') label = G.ship.door.open ? 'Close hatch' : 'Open hatch';
         if (o.kind === 'idoor') label = G.ship.lockCycling ? 'Locked' : G.ship.idoor.open ? 'Close door' : 'Open door';
-        if (o.kind === 'charger') { const id = me.slots[me.sel], it = id != null && G.items.get(id), busy = G.ship.chg && G.ship.chg.t != null && G.ship.chg.t < 2.4; label = busy ? 'Charging…' : it && ITEMS[it.type].battery ? 'Charge ' + ITEMS[it.type].name : 'Charging station'; }
+        if (o.kind === 'charger') { const id = me.slots[me.sel], it = id != null && G.items.get(id), busy = G.ship.chg && G.ship.chg.t != null && G.ship.chg.t < 2.4; label = busy ? 'Charging…' : it && ITEMS[it.type].battery && !ITEMS[it.type].chem && !ITEMS[it.type].paint ? 'Charge ' + ITEMS[it.type].name : 'Charging station'; }
         if (o.kind === 'rover') { if (!Rover.owned) continue; const R0 = Rover.state; label = R0.driver != null ? 'Rover in use' : R0.carrier != null ? 'Rover being carried' : G.flight || G.mode !== 'site' ? 'Rover (no signal until landed)' : 'Drive rover'; }
         // (the roof hatch: climb when its lid's open; open and shut it from below or off the deck, landed)
         const lid = G.ship.roofLid.open;
@@ -3164,7 +3216,7 @@ const G = {
       case 'basketTake': { const slot = me.slots[me.sel] == null ? me.sel : me.slots.indexOf(null); if (slot >= 0) G.request({ a: 'basketTake', item: t.ref, slot }); break; }
       case 'charger': {
         const id = me.slots[me.sel], it = id != null && G.items.get(id);
-        if (it && ITEMS[it.type].chem) HUD.toast('A chem light can\'t be recharged'); else if (it && ITEMS[it.type].battery) G.request({ a: 'charge', item: id }); else HUD.toast('Nothing to charge');
+        if (it && ITEMS[it.type].chem) HUD.toast('A chem light can\'t be recharged'); else if (it && ITEMS[it.type].paint) HUD.toast('Nothing to charge'); else if (it && ITEMS[it.type].battery) G.request({ a: 'charge', item: id }); else HUD.toast('Nothing to charge');
         break;
       }
       default: break;

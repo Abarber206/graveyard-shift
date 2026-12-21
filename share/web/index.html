@@ -1680,6 +1680,8 @@ const SFX = (() => {
       smp(d, t + 1.0, take('pop', 3, () => struck({ modes: [1, 1.7, 2.5], f0: rnd(140, 180), T: 0.08, hf: 2, tc: 0.002, grit: 0.5 })), 0.25);
     },
     // a fire extinguisher's blast: a hard rush of gas through the horn, sputtering out
+    // a short burst from a spray can: the hiss through the nozzle and the paint spattering
+    paint(d, t) { nz(d, t, 0.15, 0.45, 'highpass', 3600, 5600, 0.6, 0.008); nz(d, t, 0.15, 0.12, 'bandpass', 1400, 900, 1.4, 0.01); },
     spray(d, t) { nz(d, t, 1.3, 0.55, 'highpass', 2200, 3800, 0.6, 0.03); nz(d, t, 1.3, 0.3, 'bandpass', 700, 400, 0.8, 0.03, brownBuf); nz(d, t + 1.2, 0.25, 0.25, 'highpass', 3000, null, 0.6, 0.01); },
     // a teddy bear's voice box: a weighted bellows sighing air past a tin reed, out through a little horn
     growler(d, t) { smp(d, t, take('growler', 3, () => voice(0.9, (u) => 210 * Math.pow(120 / 210, u) * (1 + 0.03 * Math.sin(TAU * 7 * u * 0.9)), { jit: 0.01, shim: 0.1, breath: 0.25, open: 0.0015, amp: (u) => Math.min(1, u * 10) * (1 - u * 0.6) * Math.min(1, (1 - u) * 12), mouth: [[(u) => 800 - 300 * u, 3, 1], [1650, 5, 0.4], [3000, 6, 0.15]] })), 1); },
@@ -3574,6 +3576,9 @@ const ITEMS = {
   // (a chem light: bend it and it snaps alight, a soft green that lasts a few minutes and can't be put out again; lit, a
   // left click tosses it underarm, so you can see down a corridor before you walk it, or leave a trail back to the door)
   chem: { name: 'Chem Light', kind: 'tool', price: 6, weight: 0.1, battery: 420, chem: true, lamp: { color: 0x8cff7c, power: 0.5, range: 7, y: 0.03 }, desc: 'Snap it and it glows green for about seven minutes. Toss it ahead to see what is there, or leave a trail home. One use.' },
+  // (a can of marking paint: hold the click and it sprays where you're looking, on a wall, a floor, a door; everyone sees
+  // it, and it stays all day. Each can is its own colour. The bar under it in your pockets is the paint left.)
+  spray: { name: 'Spray Paint', kind: 'tool', price: 14, weight: 0.5, battery: 1, paint: true, desc: 'High-visibility marking paint. Hold the click to spray where you are looking: arrows, crosses, the way out. Each can is its own colour.' },
   // ---- snacks & drinks (left click to have it) ----
   cola: { name: 'Kick Cola', kind: 'food', price: 10, weight: 0.4, desc: 'Warm, flat, mostly sugar. Your legs keep going a while longer.' },
   ration: { name: 'Ration Bar', kind: 'food', price: 8, weight: 0.3, desc: 'Company issue. Tastes like the box it came in. Patches you up a little.' },
@@ -3630,14 +3635,14 @@ const ITEM_MAT = {
   bell: 'tin', candelabra: 'tin', watch: 'tin', horn: 'tin', kettle: 'tin', trophy: 'tin', lantern: 'tin', toy: 'tin', flashlight: 'tin', proflash: 'tin', stun: 'tin', cola: 'tin', nightshift: 'tin', mystery: 'tin', camera: 'tin', lamp: 'tin',
   flask: 'glass', jar: 'glass', bottle: 'glass', vase: 'porcelain', mask: 'porcelain', doll: 'porcelain',
   painting: 'wood', radio: 'wood', globe: 'wood', skull: 'bone',
-  phone: 'plastic', walkie: 'plastic', chem: 'plastic', tracker: 'plastic', mappad: 'plastic', battery: 'plastic', meter: 'plastic', circuit: 'plastic',
+  phone: 'plastic', walkie: 'plastic', chem: 'plastic', spray: 'tin', tracker: 'plastic', mappad: 'plastic', battery: 'plastic', meter: 'plastic', circuit: 'plastic',
   teddy: 'soft', gift: 'soft', cash: 'soft', ration: 'soft', bomb: 'soft',
 };
 // flashlight beam intensity per unit of light power (yours and your crewmates')
 const FLASH_K = 75;
 // what the Company actually pays out per listed value (store prices are unaffected)
 const SCRAP_SCALE = 0.55;
-const SHOP_TOOLS = ['flashlight', 'proflash', 'shovel', 'walkie', 'stun', 'chem', 'tracker', 'mappad', 'cola', 'ration', 'nightshift'];
+const SHOP_TOOLS = ['flashlight', 'proflash', 'shovel', 'walkie', 'stun', 'chem', 'spray', 'tracker', 'mappad', 'cola', 'ration', 'nightshift'];
 // What eating or drinking does. Timed perks run on your own body (stamina, legs, eyes); healing goes through the host.
 //   drain: stamina use x, regen: stamina recovery x, speed: x, light: exposure x, sway: queasy camera sway
 const PERKS = {
@@ -3843,6 +3848,16 @@ const ItemMeshes = (() => {
       add(g, cyl(0.0042, 0.0085, 0.085, 8), rub, -0.017, 0.192, 0.004); add(g, sph(0.006, 6), rub, -0.017, 0.236, 0.004);
       add(g, box(0.03, 0.06, 0.006), rub, 0, 0.09, 0.021);
       add(g, box(0.005, 0.004, 0.003), m.eyeRed(), 0.022, 0.141, -0.0182);
+    },
+    // a can of marking paint: the tin in its colour, a printed band, the shoulder and the nozzle, and the cap's colour
+    // to match (seed: the can's id, which picks its colour)
+    spray(g, seed) {
+      const col = sprayCol(seed), paint = M('spray' + col, { color: col, roughness: 0.4, metalness: 0.3 }, PAINT);
+      add(g, cyl(0.033, 0.033, 0.17, 18), paint, 0, 0.085, 0);
+      add(g, cyl(0.0335, 0.0335, 0.06, 18), M('sprayBand', { color: 0xe8e2d0, roughness: 0.6 }), 0, 0.09, 0);
+      add(g, cyl(0.016, 0.033, 0.025, 18), m.steel(), 0, 0.182, 0);
+      add(g, cyl(0.009, 0.009, 0.014, 10), M('rubber', { color: 0x151515, roughness: 0.9 }), 0, 0.2, 0);
+      add(g, cyl(0.002, 0.002, 0.006, 6), m.dsteel(), 0, 0.205, 0.008, Math.PI / 2, 0, 0);
     },
     // a chem light: a frosted plastic tube with the glow in it, black caps on both ends and a ring to hang it by; it lies
     // on its side where it's dropped
@@ -4403,7 +4418,9 @@ const ItemMeshes = (() => {
   };
 })();
 // what a piece looks like can depend on the piece: only paintings, so far
-const itemLook = (type, id) => (type === 'painting' ? type + ':' + ((id | 0) % PAINTINGS) : type);
+const itemLook = (type, id) => (type === 'painting' ? type + ':' + ((id | 0) % PAINTINGS) : type === 'spray' ? type + ':' + ((id | 0) % SPRAY_COLS.length) : type);
+// spray paint comes in four colours, a can's own picked by its id: safety orange, chrome yellow, cyan, hot pink
+const SPRAY_COLS = [0xff5a10, 0xffcc14, 0x22d0ff, 0xff2e9a], sprayCol = (id) => SPRAY_COLS[(id | 0) % SPRAY_COLS.length];
 
 // The paintings left on the walls. Six you'd rather not have looked at, three that are almost a relief.
 const PAINTINGS = 9;
@@ -4547,6 +4564,8 @@ const HOLD = {
   stun: { p: [0.24, -0.28, -0.45], r: [0, 0, 0] },
   // (held upright in the fist, the glow showing over your knuckles)
   chem: { p: [0.2, -0.24, -0.45], r: [0, 0.3, 1.35], fist: true },
+  // (held out ahead of you, nozzle forward, the way you'd aim it)
+  spray: { p: [0.2, -0.27, -0.5], r: [-0.25, 0, 0], fist: true },
   tracker: { p: [0.0, -0.26, -0.42], r: [0.6, 0, 0] },
   mappad: { p: [0.0, -0.085, -0.33], r: [1.15, 0, 0] },
   shipcam: { p: [0.34, -1.5, -0.66], r: [0.08, 0.55, 0.14] },
@@ -20242,7 +20261,7 @@ const Player = (() => {
   let onGround = true, crouch = false, crouchT = 0, stamina = 1, exhausted = false, bob = 0, stepAcc = 0, shake = 0, roll = 0, prevWade = 0;
   const SWING = 0.6; // how long a shovel swing takes, back to the shoulder (the hit goes out 0.16 s in)
   const USE = 0.6, THROW = 0.45; // ringing / sounding a noisy thing; drawing back and throwing (it leaves the hand 60% through)
-  let swingT = 0, swungHard = false, swingCd = 0, scanCd = 0, useCd = 0, airT = 0, pantT = 0, fovKick = 0, keyed = false, eatT = 0, unwrapT = 0, useT = 0, throwT = 0;
+  let swingT = 0, swungHard = false, swingCd = 0, scanCd = 0, useCd = 0, airT = 0, pantT = 0, fovKick = 0, keyed = false, eatT = 0, unwrapT = 0, useT = 0, throwT = 0, sprayT = 0;
   let target = null;
   // a ship seat (index into G.ship.seats) while sitting in it, and how far into the sitting-down move the view is
   let seat = null, sitT = 0;
@@ -20729,7 +20748,7 @@ const Player = (() => {
         if (d.battery && it.on) { it.battery = Math.max(0, it.battery - dt / (d.battery * (d.chem ? 1 : cells))); if (it.battery <= 0) { it.on = false; if (!d.chem) SFX.play('click'); HUD.toast(d.chem ? d.name + ': gone dark' : d.name + ': battery dead'); if (d.lamp) G.request({ a: 'lamp', item: it.id, on: false }); } }
       }
       // ---------- use item ----------
-      swingT = Math.max(0, swingT - dt); swingCd -= dt; useCd -= dt; scanCd -= dt; eatT = Math.max(0, eatT - dt); unwrapT = Math.max(0, unwrapT - dt); useT = Math.max(0, useT - dt); throwT = Math.max(0, throwT - dt);
+      swingT = Math.max(0, swingT - dt); swingCd -= dt; useCd -= dt; scanCd -= dt; eatT = Math.max(0, eatT - dt); unwrapT = Math.max(0, unwrapT - dt); useT = Math.max(0, useT - dt); throwT = Math.max(0, throwT - dt); sprayT -= dt;
       me.radio = false;
       if (cur && !ui) {
         const d = ITEMS[cur.type];
@@ -20768,6 +20787,17 @@ const Player = (() => {
           else if (cur.type === 'walkie' && G.players.size <= 1 && useCd <= 0) {
             useCd = 2.5; SFX.play('static', null, { dur: 0.4 });
             if (Math.random() < 0.3) setTimeout(() => SFX.play('radio_ghost', null, { vol: 0.8 }), 600);
+          }
+        }
+        // spray paint: hold the click and it puffs a few times a second where you're looking, if there's a surface in
+        // reach; an empty can just rattles
+        if (d.paint && Input.lmb && sprayT <= 0) {
+          sprayT = 0.11;
+          if (cur.battery <= 0) { if (Input.lmbP) SFX.play('click', null, { vol: 0.5, pitch: 1.6 }); }
+          else {
+            const e = cam.getWorldPosition(new THREE.Vector3()), dir = cam.getWorldDirection(new THREE.Vector3()), h = G.mode === 'site' && G.paintHit(e, dir, me.zone);
+            if (h) G.request({ a: 'paint', item: cur.id, x: h.p.x, y: h.p.y, z: h.p.z, n: [h.n.x, h.n.y, h.n.z] });
+            else if (Input.lmbP) SFX.play('paint', null, { vol: 0.3 });
           }
         }
         // (keying it up: the click of the talk button and the hiss of the channel opening; letting go, the click again)
@@ -22173,7 +22203,7 @@ const SEC_PER_MIN = 2;
 const SPAWN_HOME = { crawler: ['machine', 'boiler', 'storage'], roach: ['storage', 'boiler', 'machine', 'lockers'], sister: ['morgue', 'lab', 'lockers', 'office'], mannequin: ['storage', 'morgue', 'lockers', 'office'], leech: ['boiler', 'machine', 'storage'] };
 const HUNTING = new Set(['charge', 'chase', 'hunt', 'drawn', 'drag']);
 const SELL_RATE = [1.0, 0.85, 0.7, 0.5];
-const PROTO = 23;
+const PROTO = 24;
 // the ship's flights between orbit and the ground (seconds, metres)
 const FLY = {
   landDur: 12, landH: 300, landRun: 190, // powered descent: from this high, this far back along the approach
@@ -22517,7 +22547,7 @@ const G = {
   },
   teardownSite(full) {
     G.ship.glassU.uRainK.value = 0; G.rainAt = false;
-    G.clearMarks(); Pods.clear(); G.podBusy = false; G.ship.clearSmoke(); G.mists = [];
+    G.clearMarks(); G.clearPaint(); Pods.clear(); G.podBusy = false; G.ship.clearSmoke(); G.mists = [];
     for (const m of G.monsters.values()) { R.scene.remove(m.mesh); m.dispose(); }
     G.monsters.clear();
     const disposeGroup = (g) => { if (!g) return; R.scene.remove(g); g.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); };
@@ -22652,6 +22682,7 @@ const G = {
       items: [...G.items.values()].map(G.iinfo),
       monsters: [...G.monsters.values()].map((m) => m.serialize()),
       nest: G.fac && G.fac.nest ? G.fac.nest.hp : null,
+      paint: G.paints,
       // (on the way down out of orbit, before the site's there: how far down)
       seq: G.mode === 'landing' && !G.round && G.seq && G.seq.kind === 'land' ? { t: +G.seq.t.toFixed(2), site: G.seq.site, h0: G.ship.glide ? +G.ship.glide.h0.toFixed(5) : null } : null,
       // 0 shut, 1 open into the room, 3 open into the corridor, 2 broken
@@ -22680,6 +22711,7 @@ const G = {
       s.doors.forEach((o, i) => { const d = G.fac.doors[i]; if (!d) return; if (o === 2) { G.fac.breakDoor(d); return; } d.open = !!o; d.dir = o === 3 ? -1 : 1; d.anim = o ? 1 : 0; G.fac.applyDoor(d); });
       (s.boxes || []).forEach((o, i) => { const c = G.fac.containers[i]; if (!c) return; c.open = !!o; c.anim = o ? 1 : 0; c.mesh.rotation.y = c.closedRy + c.swing * c.anim; });
       (s.blasts || []).forEach((o, i) => { const d = G.fac.blasts[i]; if (!d) return; d.open = !!o; d.anim = o ? 1 : 0; G.fac.applyBlast(d); });
+      for (const p of s.paint || []) G.addPaint(p);
       if (s.nest != null && G.fac.nest) { G.fac.nest.hp = s.nest; G.fac.nest.dead = s.nest <= 0; G.fac.nest.sag = s.nest <= 0 ? 1 : 0; }
       G.ship.space.visible = false;
     } else G.enterOrbitState();
@@ -23036,6 +23068,8 @@ const G = {
       if (e.pid === G.localId) { Player.ate(e.perk); return; }
       const p = G.players.get(e.pid); if (p) SFX.play(FOOD[e.type] ? FOOD[e.type].sound : 'can_open', p.rpos.clone().setY(p.rpos.y + 1.5), { vol: 0.7, ref: 2 });
     },
+    // a puff of spray paint landing on a wall or floor (everyone sees it, and hears the can)
+    paint(e) { G.addPaint(e); SFX.play('paint', new THREE.Vector3(e.x, e.y, e.z), { vol: 0.5 }); },
     itemState(e) { const it = G.items.get(e.id); if (it) { if (e.battery != null) it.battery = e.battery; if (e.on != null) it.on = e.on; } },
     hurt(e) {
       const p = G.players.get(e.pid); if (!p) return;
@@ -23292,6 +23326,14 @@ const G = {
         break;
       }
       case 'throw': G.hostThrow(pid, r); break;
+      case 'paint': {
+        // each puff takes a little out of the can; the mark goes where the sprayer saw the surface, within arm's reach of it
+        const it = G.items.get(r.item); if (!it || it.holder !== pid || !ITEMS[it.type].paint || it.battery <= 0 || !G.round) return;
+        const at = new THREE.Vector3(r.x, r.y, r.z); if (at.distanceTo(p.pos) > 4.5) return;
+        G.emit({ e: 'itemState', id: it.id, battery: Math.max(0, it.battery - 1 / 90) });
+        G.emit({ e: 'paint', x: +r.x.toFixed(3), y: +r.y.toFixed(3), z: +r.z.toFixed(3), n: r.n.map((v) => +v.toFixed(3)), c: sprayCol(it.id), s: (Math.random() * 1000) | 0 });
+        break;
+      }
       case 'toss': {
         // a lit chem light thrown underarm: it lands where the arc comes down and lies there glowing
         const it = G.items.get(r.item); if (!it || it.holder !== pid || !ITEMS[it.type].chem || G.playerAboard(p)) return;
@@ -23447,7 +23489,7 @@ const G = {
         break;
       }
       case 'charge': {
-        const it = G.items.get(r.item); if (!it || it.holder !== pid || !ITEMS[it.type].battery || ITEMS[it.type].chem) return;
+        const it = G.items.get(r.item); if (!it || it.holder !== pid || !ITEMS[it.type].battery || ITEMS[it.type].chem || ITEMS[it.type].paint) return;
         // it takes a while: the charger's lamps fill one by one as the cell takes the charge, a sixth at a time, and
         // it's only full once the last is lit (put it away or walk off and it keeps what it got); one thing at a time
         const now = performance.now() / 1000; if (G.charging && now - G.charging.at < 3) return;
@@ -23736,6 +23778,46 @@ const G = {
         if (d < 10 && (zone !== 'in' || G.fac.los(at.x, at.z, m.pos.x, m.pos.z, true))) { m.stun = 5.5; if (m.type === 'leech' && m.state === 'attached') m.detach(); }
       }
     } });
+  },
+  // ======================= spray paint =======================
+  // Each puff is a soft-edged splat laid flat on the surface it hit, a touch glossy and bright enough to pick out in a
+  // flashlight beam. They stay until the ship leaves the site; the newest few hundred are kept.
+  paints: [], paintGroup: null, paintMats: {},
+  addPaint(e) {
+    if (!G.paintGroup) { G.paintGroup = new THREE.Group(); G.paintGroup.name = 'paint'; R.scene.add(G.paintGroup); }
+    if (!G.paintGeo) {
+      G.paintGeo = new THREE.PlaneGeometry(1, 1);
+      // the splat: a dense middle feathering out, with spatter round its edge
+      const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+      const g = x.createRadialGradient(64, 64, 4, 64, 64, 46); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.55, 'rgba(255,255,255,0.85)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = g; x.fillRect(0, 0, 128, 128); x.fillStyle = '#fff';
+      for (let i = 0; i < 70; i++) { const a = Math.random() * TAU, d = 24 + Math.random() * 38, r = 0.6 + Math.random() * 1.8; x.globalAlpha = 0.4 + Math.random() * 0.6; x.beginPath(); x.arc(64 + Math.cos(a) * d, 64 + Math.sin(a) * d, r, 0, TAU); x.fill(); }
+      G.paintTex = new THREE.CanvasTexture(c); G.paintTex.colorSpace = THREE.SRGBColorSpace;
+    }
+    const mat = G.paintMats[e.c] || (G.paintMats[e.c] = new THREE.MeshStandardMaterial({ color: e.c, map: G.paintTex, emissive: e.c, emissiveMap: G.paintTex, emissiveIntensity: 0.12, roughness: 0.55, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
+    const m = new THREE.Mesh(G.paintGeo, mat), n = new THREE.Vector3(...e.n).normalize();
+    m.position.set(e.x, e.y, e.z).addScaledVector(n, 0.006);
+    m.lookAt(m.position.x + n.x, m.position.y + n.y, m.position.z + n.z); m.rotateZ((e.s % 360) * (Math.PI / 180));
+    m.scale.setScalar(0.24 + (e.s % 7) * 0.012); m.renderOrder = 1;
+    G.paintGroup.add(m); G.paints.push(e);
+    if (G.paints.length > 600) { G.paints.shift(); G.paintGroup.remove(G.paintGroup.children[0]); }
+  },
+  clearPaint() { if (G.paintGroup) G.paintGroup.clear(); G.paints = []; },
+  // what spray paint from the eye would land on, within arm's reach: the facility's walls and floors inside, the
+  // ground and buildings outside (not people, things, or anything see-through)
+  paintHit(eye, dir, zone) {
+    const grp = zone === 'in' ? G.fac && G.fac.group : G.ext && G.ext.group; if (!grp) return null;
+    // which floors are shown is set per view (a crew cam may have drawn last), so show them as from this eye
+    if (zone === 'in') G.fac.showFor(eye);
+    const rc = G._paintRay || (G._paintRay = new THREE.Raycaster()); rc.set(eye, dir); rc.far = 2.6; rc.camera = R.camera;
+    for (const h of rc.intersectObject(grp, true)) {
+      const o = h.object, mt = Array.isArray(o.material) ? o.material[0] : o.material;
+      if (!o.isMesh || o.isInstancedMesh || !h.face || (mt && (mt.transparent || mt.alphaTest > 0))) continue;
+      let vis = true; for (let q = o; q; q = q.parent) if (!q.visible) { vis = false; break; } if (!vis) continue;
+      const n = h.face.normal.clone().transformDirection(o.matrixWorld); if (n.dot(dir) > 0) n.negate();
+      return { p: h.point, n };
+    }
+    return null;
   },
   // where something thrown from the eye comes down: it flies off walls and ceilings inside, and stops on the floor or
   // ground (t: how long it was in the air)
@@ -24270,7 +24352,7 @@ const G = {
         if (!q) { L('INFO ON WHAT? Try STORE.', 'bad'); break; }
         const tool = SHOP_TOOLS.find((k) => k === q || norm(ITEMS[k].name).startsWith(q) || k.startsWith(q));
         const up = Object.keys(UPGRADES).find((k) => k === q || norm(UPGRADES[k].name).startsWith(q) || k.startsWith(q));
-        if (tool) { L(ITEMS[tool].name.toUpperCase() + '  —  $' + ITEMS[tool].price, 'hi'); L(ITEMS[tool].desc); L('Weight: ' + ITEMS[tool].weight + ' kg' + (ITEMS[tool].chem ? '   ·   one use' : ITEMS[tool].battery ? '   ·   battery powered' : '')); out.push({ segs: [{ t: '[ BUY ONE ]', cmd: 'buy ' + tool, c: 'btn' }, { t: '   ' }, { t: '[ BACK TO STORE ]', cmd: 'store', c: 'btn dim' }] }); }
+        if (tool) { L(ITEMS[tool].name.toUpperCase() + '  —  $' + ITEMS[tool].price, 'hi'); L(ITEMS[tool].desc); L('Weight: ' + ITEMS[tool].weight + ' kg' + (ITEMS[tool].chem ? '   ·   one use' : ITEMS[tool].paint ? '   ·   about ninety sprays' : ITEMS[tool].battery ? '   ·   battery powered' : '')); out.push({ segs: [{ t: '[ BUY ONE ]', cmd: 'buy ' + tool, c: 'btn' }, { t: '   ' }, { t: '[ BACK TO STORE ]', cmd: 'store', c: 'btn dim' }] }); }
         else if (up) { L(UPGRADES[up].name.toUpperCase() + '  —  $' + UPGRADES[up].price, 'hi'); L(UPGRADES[up].desc); out.push({ segs: [run.upgrades[up] ? { t: 'INSTALLED', c: 'dim' } : { t: '[ INSTALL ]', cmd: 'buy ' + up, c: 'btn' }, { t: '   ' }, { t: '[ BACK TO STORE ]', cmd: 'store', c: 'btn dim' }] }); }
         else L('UNKNOWN ITEM. Try STORE.', 'bad');
         break;
@@ -25031,7 +25113,7 @@ const G = {
         if (o.kind === 'jump') { if (G.flight || G.robot || G.seq || G.jumping) continue; label = G.mode !== 'orbit' ? 'Jump drive (only in orbit)' : G.run.course ? 'Jump to ' + SITES[G.run.course].name : 'Jump drive: no course plotted'; }
         if (o.kind === 'hatch') label = G.ship.door.open ? 'Close hatch' : 'Open hatch';
         if (o.kind === 'idoor') label = G.ship.lockCycling ? 'Locked' : G.ship.idoor.open ? 'Close door' : 'Open door';
-        if (o.kind === 'charger') { const id = me.slots[me.sel], it = id != null && G.items.get(id), busy = G.ship.chg && G.ship.chg.t != null && G.ship.chg.t < 2.4; label = busy ? 'Charging…' : it && ITEMS[it.type].battery ? 'Charge ' + ITEMS[it.type].name : 'Charging station'; }
+        if (o.kind === 'charger') { const id = me.slots[me.sel], it = id != null && G.items.get(id), busy = G.ship.chg && G.ship.chg.t != null && G.ship.chg.t < 2.4; label = busy ? 'Charging…' : it && ITEMS[it.type].battery && !ITEMS[it.type].chem && !ITEMS[it.type].paint ? 'Charge ' + ITEMS[it.type].name : 'Charging station'; }
         if (o.kind === 'rover') { if (!Rover.owned) continue; const R0 = Rover.state; label = R0.driver != null ? 'Rover in use' : R0.carrier != null ? 'Rover being carried' : G.flight || G.mode !== 'site' ? 'Rover (no signal until landed)' : 'Drive rover'; }
         // (the roof hatch: climb when its lid's open; open and shut it from below or off the deck, landed)
         const lid = G.ship.roofLid.open;
@@ -25107,7 +25189,7 @@ const G = {
       case 'basketTake': { const slot = me.slots[me.sel] == null ? me.sel : me.slots.indexOf(null); if (slot >= 0) G.request({ a: 'basketTake', item: t.ref, slot }); break; }
       case 'charger': {
         const id = me.slots[me.sel], it = id != null && G.items.get(id);
-        if (it && ITEMS[it.type].chem) HUD.toast('A chem light can\'t be recharged'); else if (it && ITEMS[it.type].battery) G.request({ a: 'charge', item: id }); else HUD.toast('Nothing to charge');
+        if (it && ITEMS[it.type].chem) HUD.toast('A chem light can\'t be recharged'); else if (it && ITEMS[it.type].paint) HUD.toast('Nothing to charge'); else if (it && ITEMS[it.type].battery) G.request({ a: 'charge', item: id }); else HUD.toast('Nothing to charge');
         break;
       }
       default: break;

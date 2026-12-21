@@ -104,6 +104,22 @@ const FOOD = {
 const FOOD_SPOTS = { lockers: 3, office: 2, entrance: 2, storage: 1, corridor: 0.6, morgue: 0.4, lab: 0.4 };
 const FOOD_FIND = { mystery: 1.4, cola: 1, ration: 0.8, nightshift: 0.45 };
 const SCRAP_TYPES = Object.keys(ITEMS).filter((k) => ITEMS[k].kind === 'scrap' && !ITEMS[k].core);
+// The jump drive in the engine room. Every jump to another world wears it, the further the more (a hop out to a moon
+// or across a giant's family is on thrusters, and doesn't touch it). Serviced, it reaches as far as its mark does; worn,
+// only the near worlds; failing (under 30%), nowhere but a hop. A service costs more the more jumps it's been run
+// since the last one, and a bigger drive costs more to keep. A new core goes in serviced.
+// (a world's band is how far out it is: its route fee says that already)
+const DRIVE = {
+  tiers: [{ name: 'Mk I', reach: 1, price: 0 }, { name: 'Mk II', reach: 2, price: 220 }, { name: 'Mk III', reach: 3, price: 480 }, { name: 'Mk IV', reach: 4, price: 850 }],
+  bands: ['HOPS ONLY', 'NEAR WORLDS', 'MID WORLDS', 'FAR WORLDS', 'EVERY WORLD'],
+  band(cost) { return cost <= 60 ? 1 : cost <= 150 ? 2 : cost <= 240 ? 3 : 4; },
+  wearOf(band) { return 10 + band * 10; },
+  fresh() { return { tier: 0, wear: 0, jumps: 0 }; },
+  cond(e) { return Math.max(0, Math.round(100 - e.wear)); },
+  failing(e) { return e.wear >= 70; },
+  reach(e) { return e.wear < 1 ? DRIVE.tiers[e.tier].reach : DRIVE.failing(e) ? 0 : 1; },
+  cost(e) { return e.wear < 1 ? 0 : Math.max(5, Math.round(e.wear * 1.2 * (1 + 0.3 * Math.max(0, e.jumps - 1)) * (1 + 0.25 * e.tier))); },
+};
 const UPGRADES = {
   harness: { name: 'Exo-Harness', price: 200, desc: 'Carried weight slows you half as much.' },
   implant: { name: 'Stamina Implant', price: 160, desc: '+60% sprint stamina, faster recovery.' },

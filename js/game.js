@@ -230,7 +230,7 @@ const SEC_PER_MIN = 2;
 const SPAWN_HOME = { crawler: ['machine', 'boiler', 'storage'], roach: ['storage', 'boiler', 'machine', 'lockers'], sister: ['morgue', 'lab', 'lockers', 'office'], mannequin: ['storage', 'morgue', 'lockers', 'office'], leech: ['boiler', 'machine', 'storage'] };
 const HUNTING = new Set(['charge', 'chase', 'hunt', 'drawn', 'drag']);
 const SELL_RATE = [1.0, 0.85, 0.7, 0.5];
-const PROTO = 25;
+const PROTO = 26;
 // the ship's flights between orbit and the ground (seconds, metres)
 const FLY = {
   // powered descent, flown on the belly jets: out of the cloud this high and this far back, braking down a steady
@@ -298,7 +298,7 @@ const G = {
     // (always answered: with voice chat off, nothing goes out and nothing's heard; see Voice.onCall)
     Net.on('call', (call) => Voice.onCall(call));
   },
-  newRun() { return { credits: 60, quota: 300, sold: 0, daysLeft: 3, cycle: 1, day: 1, route: 'ashgrove', upgrades: {}, totalSold: 0, deaths: 0, collected: 0 }; },
+  newRun() { return { credits: 60, quota: 300, sold: 0, daysLeft: 3, cycle: 1, day: 1, route: 'ashgrove', upgrades: {}, totalSold: 0, deaths: 0, collected: 0, engine: DRIVE.fresh() }; },
   reset() {
     G.teardownSite(true);
     for (const it of [...G.items.values()]) G.removeItem(it.id);
@@ -308,7 +308,7 @@ const G = {
     G.noises = []; G.timers = []; G.grenades = []; G.round = null; G.leechOn = null; G.seq = null; G.flicker = 0;
     G.ship.setDoor(false); G.ship.door.t = 0;
     G.flight = null; G.updateFlight(0); G.ship.setLanded(false); SFX.setThrust(0, true, 0);
-    G.robot = null; G.ship.poseRobot(-1); G.ship.lockCycling = false; G.ship.idoor.open = true; G.ship.idoor.t = 1; G.ship.roofLid.open = false; G.ship.roofLid.t = 0;
+    G.robot = null; G.ship.poseRobot(-1); G.ship.lockCycling = false; G.ship.idoor.open = true; G.ship.idoor.t = 1; G.ship.roofLid.open = false; G.ship.roofLid.t = 0; G.ship.edoor.open = false; G.ship.edoor.t = 0;
     G.endSendoff(); G.entryHeat = 0; G.fovAdd = 0; G.jumping = false; R.fx.white = 0; R.fx.heat = 0;
     G.siteBuild = null; G.siteShown = true; G.setCabinPower(1);
     G.bombs = []; G.fuses = []; for (const b of G.blasts) for (const p of b.parts) R.scene.remove(p.o); G.blasts = [];
@@ -324,6 +324,8 @@ const G = {
     G.saveKey = online ? 'gs_save_mp' : 'gs_save_sp';
     const save = cont ? Store.get(G.saveKey, null) : null;
     G.run = save && save.run ? save.run : G.newRun();
+    // (a save from before the engine room: its drive comes serviced, and big enough to fly out of where it is now)
+    if (!G.run.engine) { const s = SITES[G.run.route], home = s && (s.cost || !s.bonus ? s : SITES[s.bonus]); G.run.engine = Object.assign(DRIVE.fresh(), { tier: clamp(DRIVE.band(home ? home.cost : 0) - 1, 0, DRIVE.tiers.length - 1) }); }
     G.addPlayer({ id: 0, name: name || 'Crew', color: color || 0, peerId: Net.myPeerId, alive: true, zone: 'out' });
     // older saves may hold positions from the previous ship layout; keep anything that is not inside the cabin near the cargo racks
     if (save && save.items) for (const s of save.items) { const ok = G.ship.inside(s.x, s.y + 0.3, s.z); G.createItem({ id: G.nextItemId++, type: s.type, value: s.value, x: ok ? s.x : -5 + Math.random(), y: ok ? s.y : 0, z: ok ? s.z : 1.5 + Math.random(), ry: s.ry, battery: s.battery ?? 1, inShip: s.bk == null || !G.run.upgrades.rover, bk: G.run.upgrades.rover ? s.bk : null }); }
@@ -597,7 +599,7 @@ const G = {
   },
   applyRunVisuals() {
     const r = G.run; if (!r) return;
-    G.ship.drawMonitor(r); G.ship.setCourse(!!r.course);
+    G.ship.drawMonitor(r); G.ship.setCourse(!!r.course); G.ship.setDrive(r.engine || DRIVE.fresh());
     HUD.termStats(r);
     Rover.setOwned(!!r.upgrades.rover);
     // the main screen stays on whatever somebody last left it on
@@ -726,7 +728,7 @@ const G = {
       blasts: G.fac ? G.fac.blasts.map((b) => (b.open ? 1 : 0)) : [],
       hatch: G.ship.door.open,
       flight: G.flight ? { kind: G.flight.kind, t: G.flight.t, aboard: G.flight.aboard ? [...G.flight.aboard] : null } : null,
-      idoor: G.ship.idoor.open, lock: !!G.ship.lockCycling, roofLid: G.ship.roofLid.open,
+      idoor: G.ship.idoor.open, lock: !!G.ship.lockCycling, roofLid: G.ship.roofLid.open, edoor: G.ship.edoor.open,
       robot: G.robot ? { t: G.robot.t, items: G.robot.items } : null,
       pods: Pods.serialize(),
       rover: Rover.owned ? Rover.serialize() : null,
@@ -766,6 +768,7 @@ const G = {
     } else G.ship.setLanded(!!s.round);
     G.ship.idoor.open = s.idoor !== false; G.ship.idoor.t = G.ship.idoor.open ? 1 : 0; G.ship.lockCycling = !!s.lock;
     G.ship.roofLid.open = !!s.roofLid; G.ship.roofLid.t = G.ship.roofLid.open ? 1 : 0;
+    G.ship.edoor.open = !!s.edoor; G.ship.edoor.t = G.ship.edoor.open ? 1 : 0;
     if (s.robot) { G.robot = { t: s.robot.t, items: s.robot.items, done: {} }; for (const k in DELIVERY) if (DELIVERY[k] <= s.robot.t) G.robot.done[k] = true; G.ship.setRobotCargo(s.robot.items); }
     for (const p of s.pods || []) Pods.spawn(p);
     G.applyRunVisuals();
@@ -1039,6 +1042,7 @@ const G = {
     // the inner airlock door; when it shuts by itself (a delivery coming), nobody gets shut in the chamber
     // the roof hatch's lid swung open or shut (or shut by the ship itself before the burn out of the air)
     roofLid(e) { G.ship.roofLid.open = e.open; SFX.play('ship_door', new THREE.Vector3(ROOF.hx, e.open ? 4.4 : 4.6, ROOF.hz), { vol: 0.7 }); },
+    edoor(e) { G.ship.edoor.open = e.open; SFX.play(e.open ? 'door_open' : 'door_close', new THREE.Vector3(ENGINE_ROOM.doorX, 1.2, 0), { vol: 0.8 }); },
     idoor(e) {
       G.ship.idoor.open = e.open; SFX.play('ship_door', new THREE.Vector3(-2.5, 1.2, AIRLOCK.z0), { vol: 0.8 });
       if (!e.open && e.auto) {
@@ -1318,8 +1322,39 @@ const G = {
     const open = SITES[k].open;
     if (SITES[k].bonus && !open && G.signal(run) !== k) return 'NO BEACON THERE TODAY. Try SITES.';
     if (SITES[k].bonus && !open && !hop) return 'ROUTE TO ' + SITES[SITES[k].bonus].name.toUpperCase() + ' FIRST.';
+    if (!hop) { const why = G.driveProblem(k); if (why) return why; }
     if (!hop && SITES[k].cost > run.credits) return `INSUFFICIENT CREDITS ($${SITES[k].cost} needed)`;
     return null;
+  },
+  // ---- the jump drive, in the engine room (DRIVE, in items.js) ----
+  drive() { return (G.run && G.run.engine) || DRIVE.fresh(); },
+  // why the drive won't make the jump to k (a hop doesn't use it)
+  driveProblem(k) {
+    const e = G.drive(), band = DRIVE.band(SITES[k].cost), mark = DRIVE.tiers[e.tier];
+    if (band > mark.reach) return `OUT OF RANGE FOR A ${mark.name.toUpperCase()} DRIVE: NEEDS A ${DRIVE.tiers[band - 1].name.toUpperCase()}. UPGRADE IT IN THE ENGINE ROOM.`;
+    if (DRIVE.failing(e)) return `JUMP DRIVE AT ${DRIVE.cond(e)}%: SERVICE IT IN THE ENGINE ROOM ($${DRIVE.cost(e)}). HOPS ONLY TILL THEN.`;
+    if (band > DRIVE.reach(e)) return `JUMP DRIVE AT ${DRIVE.cond(e)}%: NEAR WORLDS ONLY TILL IT'S SERVICED ($${DRIVE.cost(e)}, ENGINE ROOM).`;
+    return null;
+  },
+  // a service: as much as the credits run to (a full one clears the run of jumps since the last; a part one doesn't)
+  hostEngineRepair() {
+    const run = G.run, e = G.drive();
+    if (e.wear < 1) return { ok: false, text: 'Drive serviced. Nothing to do.' };
+    const cost = DRIVE.cost(e);
+    if (run.credits < 1) return { ok: false, text: `Service: $${cost}. No credits.` };
+    if (run.credits >= cost) { run.credits -= cost; e.wear = 0; e.jumps = 0; }
+    else { const f = run.credits / cost; e.wear = Math.max(1, Math.round(e.wear * (1 - f))); run.credits = 0; }
+    run.engine = e; G.emit({ e: 'run', run }); G.save();
+    return { ok: true, text: e.wear < 1 ? 'Drive serviced: 100%.' : `Part service: drive at ${DRIVE.cond(e)}%. $${DRIVE.cost(e)} to finish.` };
+  },
+  // a bigger core: it goes in new, so it comes serviced too
+  hostEngineUpgrade() {
+    const run = G.run, e = G.drive(), next = DRIVE.tiers[e.tier + 1];
+    if (!next) return { ok: false, text: 'The biggest drive is fitted.' };
+    if (next.price > run.credits) return { ok: false, text: `${next.name} drive: $${next.price}. You have $${run.credits}.` };
+    run.credits -= next.price; run.engine = { tier: e.tier + 1, wear: 0, jumps: 0 };
+    G.emit({ e: 'run', run }); G.save();
+    return { ok: true, text: `${next.name} drive fitted: ${DRIVE.bands[next.reach].toLowerCase()}.` };
   },
   // the JUMP lever pulled: off on the plotted course, a jump to the new world, or a short hop across to its moon or
   // back (everyone aboard rides it; the sky changes when the ship gets there). Returns why not, if it can't.
@@ -1332,6 +1367,12 @@ const G = {
     const hop = G.isHop(k);
     // (a jump to another world leaves this one's fresh craters behind, and anything still on its way in to them)
     if (!hop) { run.credits -= SITES[k].cost; run.scars = []; delete run.doom; }
+    // (the drive takes the jump's wear: more the further out it is; a hop is on thrusters and doesn't touch it)
+    if (!hop) {
+      const e = G.drive(); e.wear = Math.min(100, e.wear + DRIVE.wearOf(DRIVE.band(SITES[k].cost))); e.jumps++; run.engine = e;
+      const fail = DRIVE.failing(e);
+      G.timers.push({ t: JUMP.end + 1.5, fn: () => G.emit({ e: 'chat', sys: true, text: `Jump drive at ${DRIVE.cond(e)}%. ` + (fail ? `Failing: hops only until it's serviced in the engine room ($${DRIVE.cost(e)}).` : `Service due in the engine room ($${DRIVE.cost(e)}); near worlds only till then.`) }) });
+    }
     run.route = k; delete run.course;
     G.emit({ e: 'jumpLever' });
     G.emit({ e: hop ? 'hop' : 'jump', route: k });
@@ -1497,6 +1538,21 @@ const G = {
         if (p.zone !== 'out' || Math.hypot(at.x - (SHIP.doorX0 + SHIP.doorX1) / 2, at.z - AIRLOCK.z0) > 4) return;
         if (G.ship.lockCycling) { G.sendTo(pid, { t: 'ev', e: { e: 'toast', text: 'Locked.' } }); return; }
         G.emit({ e: 'idoor', open: !G.ship.idoor.open });
+        break;
+      }
+      // the engine room's door, and the drive's service panel in there
+      case 'edoor': {
+        if (Math.hypot(at.x - ENGINE_ROOM.doorX, at.z) > 3) return;
+        G.emit({ e: 'edoor', open: !G.ship.edoor.open });
+        break;
+      }
+      case 'engine': {
+        const pp = G.ship.enginePanel;
+        if (!pp || at.distanceTo(pp) > 2.6) return;
+        const res = r.op === 'upgrade' ? G.hostEngineUpgrade() : G.hostEngineRepair();
+        G.emitSound(res.ok ? (r.op === 'upgrade' ? 'clunk' : 'servo') : 'err', pp, { vol: 0.8 });
+        if (res.ok) G.emitSound('buy', pp, { vol: 0.5 });
+        G.sendTo(pid, { t: 'ev', e: { e: 'toast', text: res.text } });
         break;
       }
       case 'pod': {
@@ -2415,6 +2471,7 @@ const G = {
         L('  INFO <ITEM>      - what a tool or upgrade does', '', 'store');
         L('  SITES            - list salvage sites', '', 'sites');
         L('  ROUTE <SITE>     - plot a course (then pull the JUMP lever)', '', 'sites');
+        L('  ENGINE           - the jump drive: condition, service, upgrade', '', 'engine');
         L('  SELL             - sell all scrap aboard (in orbit)', '', 'sell');
         L('  SCAN             - scrap aboard / remaining', '', 'scan');
         L('  QUOTA            - profit quota status', '', 'quota');
@@ -2432,6 +2489,27 @@ const G = {
         L('SHIP UPGRADES', 'dim');
         for (const k in UPGRADES) row(UPGRADES[k].name, '$' + UPGRADES[k].price, k, !!run.upgrades[k]);
         L(' ');
+        // (the drive itself is fitted and serviced by hand, in the engine room: this only says what's next)
+        { const e = G.drive(), n = DRIVE.tiers[e.tier + 1];
+          L('JUMP DRIVE  ·  IN THE ENGINE ROOM', 'dim');
+          out.push({ segs: [{ t: '  ' + (n ? (n.name + ' drive').padEnd(18, '.') + ' ' + ('$' + n.price).padStart(6) + '   ' : (DRIVE.tiers[e.tier].name + ' drive').padEnd(18, '.') + '          '), c: n ? '' : 'dim' }, { t: '[ ENGINE ]', cmd: 'engine', c: 'btn dim' }] });
+          L(' '); }
+        break;
+      }
+      // the jump drive: how it stands, and the same service and upgrade as the panel by it
+      case 'engine': case 'drive': {
+        const sub = norm(parts.slice(1).join(''));
+        if (sub === 'repair' || sub === 'service') { const r0 = G.hostEngineRepair(); L(r0.text.toUpperCase(), r0.ok ? 'hi' : 'bad'); G.emitSound(r0.ok ? 'buy' : 'err', G.ship.termPos, {}); }
+        else if (sub === 'upgrade') { const r0 = G.hostEngineUpgrade(); L(r0.text.toUpperCase(), r0.ok ? 'hi' : 'bad'); G.emitSound(r0.ok ? 'buy' : 'err', G.ship.termPos, {}); }
+        const f = G.drive();
+        L(`JUMP DRIVE  ·  ${DRIVE.tiers[f.tier].name.toUpperCase()}`, 'hi');
+        L(`  CONDITION: ${DRIVE.cond(f)}%${f.wear < 1 ? '' : DRIVE.failing(f) ? '   FAILING' : '   SERVICE DUE'}`, DRIVE.failing(f) ? 'bad' : f.wear < 1 ? '' : 'hi');
+        L(`  RANGE NOW: ${DRIVE.bands[DRIVE.reach(f)]}   (SERVICED: ${DRIVE.bands[DRIVE.tiers[f.tier].reach]})`);
+        L(`  JUMPS SINCE SERVICE: ${f.jumps}`, 'dim');
+        L('  Every jump to another world wears it, the further the more; a hop to a moon doesn\'t. Each jump left unserviced makes the next service dearer.', 'dim');
+        const nf = DRIVE.tiers[f.tier + 1];
+        out.push({ segs: [f.wear < 1 ? { t: 'SERVICED', c: 'dim' } : { t: `[ SERVICE $${DRIVE.cost(f)} ]`, cmd: 'engine repair', c: 'btn' }, { t: '   ' }, nf ? { t: `[ UPGRADE TO ${nf.name.toUpperCase()} $${nf.price} ]`, cmd: 'engine upgrade', c: 'btn' } : { t: 'BIGGEST DRIVE FITTED', c: 'dim' }] });
+        if (nf) L(`  ${nf.name.toUpperCase()} REACHES ${DRIVE.bands[nf.reach]}, AND GOES IN SERVICED.`, 'dim');
         break;
       }
       case 'info': {
@@ -2480,7 +2558,8 @@ const G = {
         L('SALVAGE SITES', 'hi');
         for (const k in SITES) {
           const s = SITES[k]; if (s.bonus) continue;
-          L(`  ${s.name.padEnd(18)} RISK: ${s.risk.padEnd(8)} ${s.cost ? 'ROUTE $' + s.cost : 'FREE'}${run.route === k ? '   << HERE' : run.course === k ? '   << COURSE' : ''}`, run.route === k || run.course === k ? 'hi' : '', 'route ' + k); L('     ' + s.desc, 'dim');
+          const need = DRIVE.band(s.cost) > DRIVE.tiers[G.drive().tier].reach ? '   NEEDS ' + DRIVE.tiers[DRIVE.band(s.cost) - 1].name.toUpperCase() : '';
+          L(`  ${s.name.padEnd(18)} RISK: ${s.risk.padEnd(8)} ${s.cost ? 'ROUTE $' + s.cost : 'FREE'}${run.route === k ? '   << HERE' : run.course === k ? '   << COURSE' : need}`, run.route === k || run.course === k ? 'hi' : '', 'route ' + k); L('     ' + s.desc, 'dim');
           // (a giant's moons, under it: open every day, a free hop from one to the next)
           if (s.giant) for (const b of BODIES[k]) { const m = SITES[b.key], here = run.route === b.key ? '   << HERE' : run.course === b.key ? '   << COURSE' : '';
             L(`    ${m.name.padEnd(16)} RISK: ${m.risk.padEnd(8)} ${b.kind === 'rock' ? 'MOONLET' : 'MOON'}${here}`, here ? 'hi' : '', 'route ' + b.key); L('       ' + m.desc + ' NO AIR, LIGHT GRAVITY.', 'dim'); }
@@ -3276,6 +3355,11 @@ const G = {
         if (o.kind === 'jump') { if (G.flight || G.robot || G.seq || G.jumping) continue; label = G.mode !== 'orbit' ? 'Jump drive (only in orbit)' : G.run.course ? 'Jump to ' + SITES[G.run.course].name : 'Jump drive: no course plotted'; }
         if (o.kind === 'hatch') label = G.ship.door.open ? 'Close hatch' : 'Open hatch';
         if (o.kind === 'idoor') label = G.ship.lockCycling ? 'Locked' : G.ship.idoor.open ? 'Close door' : 'Open door';
+        // the engine room: its door (a handle each side while it's shut, its edge once it's swung open), and the drive's
+        // service panel: SERVICE (what it costs today) and UPGRADE (the next mark up, and what it costs)
+        if (o.kind === 'edoor') { if ((o.when === 'open') !== G.ship.edoor.open) continue; label = G.ship.edoor.open ? 'Close the engine room door' : 'Open the engine room door'; }
+        if (o.kind === 'engRepair') { const e = G.drive(); label = e.wear < 1 ? 'Drive serviced (100%)' : `Service the drive: $${DRIVE.cost(e)} (at ${DRIVE.cond(e)}%)`; }
+        if (o.kind === 'engUpgrade') { const n = DRIVE.tiers[G.drive().tier + 1]; label = n ? `Fit a ${n.name} drive: $${n.price} (${DRIVE.bands[n.reach].toLowerCase()})` : 'Biggest drive fitted'; }
         if (o.kind === 'charger') { const id = me.slots[me.sel], it = id != null && G.items.get(id), busy = G.ship.chg && G.ship.chg.t != null && G.ship.chg.t < 2.4; label = busy ? 'Charging…' : it && ITEMS[it.type].battery && !ITEMS[it.type].chem && !ITEMS[it.type].paint ? 'Charge ' + ITEMS[it.type].name : 'Charging station'; }
         if (o.kind === 'rover') { if (!Rover.owned) continue; const R0 = Rover.state; label = R0.driver != null ? 'Rover in use' : R0.carrier != null ? 'Rover being carried' : G.flight || G.mode !== 'site' ? 'Rover (no signal until landed)' : 'Drive rover'; }
         // (the roof hatch: climb when its lid's open; open and shut it from below or off the deck, landed)
@@ -3297,7 +3381,7 @@ const G = {
     }
     Rover.interactables(me, out);
     // (with the rover in your arms there's nothing else you can lay hands on)
-    if (Rover.carriedByMe) return out.filter((t) => t.kind === 'door' || t.kind === 'exit' || t.kind === 'enter' || t.kind === 'hatch' || t.kind === 'idoor');
+    if (Rover.carriedByMe) return out.filter((t) => t.kind === 'door' || t.kind === 'exit' || t.kind === 'enter' || t.kind === 'hatch' || t.kind === 'idoor' || t.kind === 'edoor');
     return out;
   },
   interact(t) {
@@ -3328,6 +3412,9 @@ const G = {
       case 'monitor': SFX.play('click', new THREE.Vector3(t.ref.x, t.ref.y, t.ref.z), { vol: 0.8 }); G.request({ a: 'monitor', act: t.ref.act }); break;
       case 'seat': Player.sit(t.ref); break;
       case 'idoor': G.request({ a: 'idoor' }); break;
+      case 'edoor': G.request({ a: 'edoor' }); break;
+      case 'engRepair': SFX.play('click', new THREE.Vector3(t.ref.x, t.ref.y, t.ref.z), { vol: 0.8 }); G.request({ a: 'engine', op: 'repair' }); break;
+      case 'engUpgrade': SFX.play('click', new THREE.Vector3(t.ref.x, t.ref.y, t.ref.z), { vol: 0.8 }); G.request({ a: 'engine', op: 'upgrade' }); break;
       case 'pod': G.request({ a: 'pod', id: t.ref }); break;
       case 'lever': {
         if (G.flight) return;

@@ -5,6 +5,15 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
 const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+// a quintic from (p0, v0, a0) to (p1, v1, a1) over T seconds, at s seconds in: [position, velocity, acceleration].
+// Its acceleration never jumps, so anything flown along it is pushed smoothly (no jolt at the joins)
+function quintic(p0, v0, a0, p1, v1, a1, T, s) {
+  const u = clamp(s / T, 0, 1), u2 = u * u, u3 = u2 * u, u4 = u3 * u, u5 = u4 * u, c1 = v0 * T, c2 = a0 * T * T, c4 = v1 * T, c5 = a1 * T * T;
+  const p = p0 * (1 - 10 * u3 + 15 * u4 - 6 * u5) + c1 * (u - 6 * u3 + 8 * u4 - 3 * u5) + c2 * (0.5 * u2 - 1.5 * u3 + 1.5 * u4 - 0.5 * u5) + p1 * (10 * u3 - 15 * u4 + 6 * u5) + c4 * (-4 * u3 + 7 * u4 - 3 * u5) + c5 * (0.5 * u3 - u4 + 0.5 * u5);
+  const v = p0 * (-30 * u2 + 60 * u3 - 30 * u4) + c1 * (1 - 18 * u2 + 32 * u3 - 15 * u4) + c2 * (u - 4.5 * u2 + 6 * u3 - 2.5 * u4) + p1 * (30 * u2 - 60 * u3 + 30 * u4) + c4 * (-12 * u2 + 28 * u3 - 15 * u4) + c5 * (1.5 * u2 - 4 * u3 + 2.5 * u4);
+  const a = p0 * (-60 * u + 180 * u2 - 120 * u3) + c1 * (-36 * u + 96 * u2 - 60 * u3) + c2 * (1 - 9 * u + 18 * u2 - 10 * u3) + p1 * (60 * u - 180 * u2 + 120 * u3) + c4 * (-24 * u + 84 * u2 - 60 * u3) + c5 * (3 * u - 12 * u2 + 10 * u3);
+  return [p, v / T, a / (T * T)];
+}
 const angDiff = (a, b) => { let d = (b - a) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; };
 const dist2 = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
 const dist3 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);

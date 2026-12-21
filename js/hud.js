@@ -22,7 +22,7 @@ const HUD = (() => {
         if (!(key in icons)) { try { icons[key] = R.snapshot(ItemMeshes.build(x.type, x.id), 80); } catch (e) { icons[key] = null; } }
         inner += icons[key] ? `<img src="${icons[key]}" width="52" height="52" style="image-rendering:pixelated">` : '';
         inner += `<span class="nm">${esc(d.name)}</span>`;
-        if (d.battery) inner += `<div class="bat"><div style="width:${Math.round(x.battery * 100)}%"></div></div>`;
+        if (d.battery || d.blast) inner += `<div class="bat"><div style="width:${Math.round(x.battery * 100)}%"></div></div>`;
         if (x.on) inner += '<span class="on"></span>';
       }
       return `<div class="slot${i === me.sel ? ' sel' : ''}">${inner}</div>`;

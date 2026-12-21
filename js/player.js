@@ -568,7 +568,11 @@ const Player = (() => {
             // up to the mouth first; it is gone once it has gone down
             useCd = 1.4; eatT = 1.1; SFX.play(FOOD[cur.type].sound, null, { vol: 0.8 });
             const id = cur.id; setTimeout(() => G.request({ a: 'eat', item: id }), 650);
-          } else if (d.noise && useCd <= 0) { useCd = 1.4; useT = USE; G.request({ a: 'noise', item: cur.id }); }
+          } else if (d.noise && useCd <= 0) {
+            useCd = 1.4; useT = USE;
+            const e = cam.getWorldPosition(new THREE.Vector3()), dir = cam.getWorldDirection(new THREE.Vector3());
+            G.request({ a: 'noise', item: cur.id, o: [e.x, e.y, e.z], d: [dir.x, dir.y, dir.z] });
+          }
           else if (cur.type === 'walkie' && G.players.size <= 1 && useCd <= 0) {
             useCd = 2.5; SFX.play('static', null, { dur: 0.4 });
             if (Math.random() < 0.3) setTimeout(() => SFX.play('radio_ghost', null, { vol: 0.8 }), 600);

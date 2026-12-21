@@ -50,7 +50,7 @@ const ITEMS = {
   trophy: { name: 'Silver Trophy', kind: 'scrap', value: [42, 96], weight: 3 },
   globe: { name: 'Desk Globe', kind: 'scrap', value: [32, 74], weight: 4 },
   skull: { name: 'Ram Skull', kind: 'scrap', value: [22, 58], weight: 1.5 },
-  extinguisher: { name: 'Fire Extinguisher', kind: 'scrap', value: [12, 30], weight: 7, noise: 'spray', noiseR: 18 },
+  extinguisher: { name: 'Fire Extinguisher', kind: 'scrap', value: [12, 30], weight: 7, noise: 'spray', noiseR: 18, blast: 6 },
   toolbox: { name: 'Toolbox', kind: 'scrap', value: [24, 54], weight: 8 },
   meter: { name: 'Test Meter', kind: 'scrap', value: [26, 60], weight: 3 },
   vase: { name: 'Painted Vase', kind: 'scrap', value: [48, 120], weight: 4 },

@@ -230,7 +230,7 @@ const SEC_PER_MIN = 2;
 const SPAWN_HOME = { crawler: ['machine', 'boiler', 'storage'], roach: ['storage', 'boiler', 'machine', 'lockers'], sister: ['morgue', 'lab', 'lockers', 'office'], mannequin: ['storage', 'morgue', 'lockers', 'office'], leech: ['boiler', 'machine', 'storage'] };
 const HUNTING = new Set(['charge', 'chase', 'hunt', 'drawn', 'drag']);
 const SELL_RATE = [1.0, 0.85, 0.7, 0.5];
-const PROTO = 24;
+const PROTO = 25;
 // the ship's flights between orbit and the ground (seconds, metres)
 const FLY = {
   landDur: 12, landH: 300, landRun: 190, // powered descent: from this high, this far back along the approach
@@ -1207,6 +1207,12 @@ const G = {
       if (los && d < 26) { const dir = R.camera.getWorldDirection(new THREE.Vector3()), to = pos.clone().sub(cam).normalize(); R.fx.flash = Math.max(R.fx.flash, (dir.dot(to) > 0.3 ? 1.5 : 0.45) * (1 - d / 26)); }
       if (d < 11 && me.alive) SFX.play('tinnitus', null, { vol: 0.8 * (1 - d / 11) });
     },
+    // the extinguisher's powder: a white cone billowing out from the nozzle and hanging in the air
+    blastFx(e) {
+      const o = new THREE.Vector3(...e.o), d = new THREE.Vector3(...e.d);
+      const at = o.clone().addScaledVector(d, 0.7).setY(o.y - 0.25);
+      FX.emit({ at, n: [22, 28], r: 0.06, dir: d, spread: 0.32, speed: [4, 8], grav: 0.4, drag: 2.6, life: [1.1, 2.2], size: [0.18, 0.3], grow: 5, color: [0.9, 0.9, 0.88], alpha: 0.45, fadeIn: 0.03 });
+    },
     stunFx(e) {
       const pos = new THREE.Vector3(e.x, e.y, e.z);
       SFX.play('bang', pos, { vol: 2, ref: 6 });
@@ -1379,8 +1385,25 @@ const G = {
         const it = G.items.get(r.item); if (!it || it.holder !== pid) return;
         const d = ITEMS[it.type]; if (!d.noise) return;
         const pos = p.pos.clone().setY(p.pos.y + 1.2);
+        // an extinguisher with anything left in it blasts a cloud of powder where it's aimed: whatever is caught close in
+        // front is blinded and reels for a moment. Empty, it only coughs.
+        if (d.blast && it.battery <= 0.01) { G.emitSound('click', pos, { vol: 0.6 }); break; }
         G.emitSound(d.noise, pos, { vol: 1.3, ref: 4 });
         G.addNoise(pos, d.noiseR || 20, p.zone, pid, 'item');
+        if (d.blast && Array.isArray(r.o) && Array.isArray(r.d)) {
+          const o = new THREE.Vector3(...r.o), dir = new THREE.Vector3(...r.d).normalize();
+          if (!isFinite(o.x + dir.x) || o.distanceTo(pos) > 1.5) break;
+          G.emit({ e: 'itemState', id: it.id, battery: Math.max(0, it.battery - 1 / d.blast) });
+          G.emit({ e: 'blastFx', o: [o.x, o.y, o.z], d: [dir.x, dir.y, dir.z] });
+          for (const m of G.monsters.values()) {
+            if (m.dead || m.def.zone !== p.zone) continue;
+            const to = m.pos.clone().setY(m.pos.y + 0.6).sub(o), dist = to.length();
+            if (dist > 6 || to.normalize().dot(dir) < 0.8) continue;
+            if (p.zone === 'in' && !G.fac.los(o.x, o.z, m.pos.x, m.pos.z, true)) continue;
+            m.stun = Math.max(m.stun || 0, 2.6 - dist * 0.2);
+            if (m.type === 'leech' && m.state === 'attached' && dist < 2.5) m.detach();
+          }
+        }
         break;
       }
       case 'door': {

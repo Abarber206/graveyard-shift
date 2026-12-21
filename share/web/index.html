@@ -25745,11 +25745,14 @@ const G = {
     if (t > T0 + 7.6 && !s.done) {
       s.done = true;
       const run = s.data.run || G.run;
+      // (and the best haul the ship's log remembers)
+      const best = (run.log || []).reduce((b, e) => (e.got > 0 && (!b || e.got > b.got) ? e : b), null);
       HUD.summary(`<h2 style="color:var(--red)">TERMINATED</h2><div class="sub">The Company has ended your contract.</div>
           <div class="row"><span>Quota cycles survived</span><span>${run.cycle - 1}</span></div>
           <div class="row"><span>Days worked</span><span>${run.day - 1}</span></div>
           <div class="row"><span>Total scrap sold</span><span>$${run.totalSold || 0}</span></div>
-          <div class="row"><span>Crew deaths</span><span>${run.deaths || 0}</span></div>
+          <div class="row"><span>Crew deaths</span><span>${run.deaths || 0}</span></div>${best ? `
+          <div class="row"><span>Best day</span><span>$${best.got} at ${esc(best.site)}, day ${best.d}</span></div>` : ''}
           <div class="grade" style="color:var(--red)">X</div>`, 'RETURN TO MENU', () => G.quit());
     }
   },

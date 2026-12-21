@@ -17,7 +17,10 @@ const HUD = (() => {
       const x = it(id), d = x && ITEMS[x.type];
       let inner = `<span class="num">${i + 1}</span>`;
       if (x) {
-        inner += icons[x.type] ? `<img src="${icons[x.type]}" width="52" height="52" style="image-rendering:pixelated">` : '';
+        // a can or a painting shows its own colours (drawn the first time one turns up)
+        const key = itemLook(x.type, x.id);
+        if (!(key in icons)) { try { icons[key] = R.snapshot(ItemMeshes.build(x.type, x.id), 80); } catch (e) { icons[key] = null; } }
+        inner += icons[key] ? `<img src="${icons[key]}" width="52" height="52" style="image-rendering:pixelated">` : '';
         inner += `<span class="nm">${esc(d.name)}</span>`;
         if (d.battery) inner += `<div class="bat"><div style="width:${Math.round(x.battery * 100)}%"></div></div>`;
         if (x.on) inner += '<span class="on"></span>';

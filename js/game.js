@@ -1096,7 +1096,13 @@ const G = {
       const p = G.players.get(e.pid); if (p) SFX.play(FOOD[e.type] ? FOOD[e.type].sound : 'can_open', p.rpos.clone().setY(p.rpos.y + 1.5), { vol: 0.7, ref: 2 });
     },
     // a puff of spray paint landing on a wall or floor (everyone sees it, and hears the can)
-    paint(e) { G.addPaint(e); SFX.play('paint', new THREE.Vector3(e.x, e.y, e.z), { vol: 0.5 }); },
+    paint(e) {
+      G.addPaint(e); const at = new THREE.Vector3(e.x, e.y, e.z);
+      SFX.play('paint', at, { vol: 0.5 });
+      // a little of the mist hangs off the wall in the can's colour and drifts away
+      const c = new THREE.Color(e.c), n = new THREE.Vector3(...e.n);
+      FX.emit({ at: at.addScaledVector(n, 0.06), n: [3, 5], r: 0.08, dir: n, spread: 1.2, speed: [0.1, 0.35], grav: -0.05, drag: 2.5, life: [0.5, 0.9], size: [0.07, 0.12], grow: 2.6, color: [c.r, c.g, c.b], alpha: 0.3, fadeIn: 0.05 });
+    },
     itemState(e) { const it = G.items.get(e.id); if (it) { if (e.battery != null) it.battery = e.battery; if (e.on != null) it.on = e.on; } },
     hurt(e) {
       const p = G.players.get(e.pid); if (!p) return;

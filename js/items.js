@@ -855,7 +855,7 @@ const ItemMeshes = (() => {
     },
   };
 })();
-// what a piece looks like can depend on the piece: only paintings, so far
+// what a piece looks like can depend on the piece: which painting it is, a spray can's colour
 const itemLook = (type, id) => (type === 'painting' ? type + ':' + ((id | 0) % PAINTINGS) : type === 'spray' ? type + ':' + ((id | 0) % SPRAY_COLS.length) : type);
 // spray paint comes in four colours, a can's own picked by its id: safety orange, chrome yellow, cyan, hot pink
 const SPRAY_COLS = [0xff5a10, 0xffcc14, 0x22d0ff, 0xff2e9a], sprayCol = (id) => SPRAY_COLS[(id | 0) % SPRAY_COLS.length];

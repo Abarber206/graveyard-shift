@@ -14,8 +14,9 @@ const ROOF = { x0: -6.0, x1: -0.6, z0: -0.6, z1: 3.9, y: 5.15, hx: -1.85, hz: 3.
 // the wormhole a jump goes through (see buildSpace): how far the far mouth seems down the throat from outside (L) and
 // from in it (Lin), in the throat's radii (the further, the more times round the far sky is wound toward the rim), how
 // hard it bends light passing by close (bend) and further off (mass), and its throat's radius out in the backdrop,
-// where it opens about 420 ahead
-const HOLE = { L: 1.2, Lin: 5, bend: 0.6, mass: 0.15, a: 100, D: 420 };
+// where it opens about 420 ahead; twist: how hard it drags the light round with it as it spins, a whirlpool rather
+// than a lens (spin: how fast, radians a second at the rim)
+const HOLE = { L: 2.1, Lin: 10, bend: 1.25, mass: 0.42, a: 165, D: 420, twist: 0.55, spin: 0.9 };
 // how big the world we're bound for is shown through the far mouth (its angular radius, in radians: see farShot)
 const FAR_R = 0.2;
 // (a uniform's value kept, and put back in place where it's a vector, a colour or a list of them)
@@ -402,6 +403,22 @@ const Ship = (() => {
     // ---------- helpers ----------
     mesh(geo, mat, parent = this.group) { const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; }
     box(w, h, d, mat, x, y, z, ry = 0, parent = this.group) { const m = this.mesh(new THREE.BoxGeometry(w, h, d), mat, parent); m.position.set(x, y, z); m.rotation.y = ry; return m; }
+    // lay a box's texture on by where it stands in the ship, a metre of sheet to a metre of wall (the material's own
+    // repeat sets the size of the sheet): panels side by side carry the same sheet on across them, so two halves of a
+    // wall never show the same scratches twice and a long one isn't stretched, and it reads the right way round on
+    // every face
+    sheet(m) {
+      const g = m.geometry, p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv;
+      m.updateMatrix(); const M = m.matrix, N = new THREE.Matrix3().getNormalMatrix(M), v = V(), w = V();
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i).applyMatrix4(M); w.fromBufferAttribute(n, i).applyMatrix3(N);
+        const ax = Math.abs(w.x), ay = Math.abs(w.y), az = Math.abs(w.z);
+        if (ax >= ay && ax >= az) uv.setXY(i, w.x > 0 ? -v.z : v.z, v.y);
+        else if (ay >= az) uv.setXY(i, v.x, w.y > 0 ? -v.z : v.z);
+        else uv.setXY(i, w.z > 0 ? v.x : -v.x, v.y);
+      }
+      uv.needsUpdate = true; return m;
+    }
     cyl(r1, r2, h, mat, x, y, z, rx = 0, ry = 0, rz = 0, seg = 16) { const m = this.mesh(new THREE.CylinderGeometry(r1, r2, h, seg), mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); return m; }
     strut(a, b, t, mat) { const len = a.distanceTo(b); const m = this.mesh(new THREE.BoxGeometry(t, t, len), mat); m.position.copy(a).add(b).multiplyScalar(0.5); m.lookAt(b); return m; }
     extrude(shape, depth, mat, m4) { const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 20 }); if (m4) g.applyMatrix4(m4); return this.mesh(g, mat); }
@@ -623,14 +640,16 @@ const Ship = (() => {
       // (the roof slab, with the roof hatch's trunk opening cut right through it, so the hatch can be seen through, both ways)
       { const sh = new THREE.Shape(); sh.moveTo(-1.825 - 5.525, -4.17); sh.lineTo(-1.825 + 5.525, -4.17); sh.lineTo(-1.825 + 5.525, 4.17); sh.lineTo(-1.825 - 5.525, 4.17); sh.closePath();
         const ho = new THREE.Path(); ho.absarc(ROOF.hx, ROOF.hz, 0.445, 0, TAU, true); sh.holes.push(ho);
-        this.extrude(sh, 0.1, metal, new THREE.Matrix4().makeRotationX(Math.PI / 2).premultiply(new THREE.Matrix4().makeTranslation(0, H + 0.1, 0))); }
-      this.box(0.3, H, 8.34, metal, -7.2, H / 2, 0); // back wall
+        this.extrude(sh, 0.1, MATS.rep('metal', 0.34, 0.34), new THREE.Matrix4().makeRotationX(Math.PI / 2).premultiply(new THREE.Matrix4().makeTranslation(0, H + 0.1, 0))); }
+      // (the walls' sheet metal is laid on by where it stands, as the side walls' is: see sheet)
+      const wallS = MATS.rep('metal', 0.34, 0.34);
+      this.sheet(this.box(0.3, H, 8.34, wallS, -7.2, H / 2, 0)); // back wall
       this.sideWall(-4.0, -1, -7.05, 3.6, [-2.2, -5.0]);
       this.sideWall(4.0, 1, -7.05, 3.6, [2.5, -5.8], [SHIP.doorX0, SHIP.doorX1]);
       // bulkhead between bay and cockpit
-      this.box(0.2, H, 3.1, metal, 3.6, H / 2, -2.65);
-      this.box(0.2, H, 3.1, metal, 3.6, H / 2, 2.65);
-      this.box(0.2, H - 2.4, 2.2, metal, 3.6, 2.4 + (H - 2.4) / 2, 0);
+      this.sheet(this.box(0.2, H, 3.1, wallS, 3.6, H / 2, -2.65));
+      this.sheet(this.box(0.2, H, 3.1, wallS, 3.6, H / 2, 2.65));
+      this.sheet(this.box(0.2, H - 2.4, 2.2, wallS, 3.6, 2.4 + (H - 2.4) / 2, 0));
       this.box(0.12, 2.4, 0.12, hz, 3.6, 1.2, -1.1); this.box(0.12, 2.4, 0.12, hz, 3.6, 1.2, 1.1);
       // the ramp under the hatch (it slides back under the deck for flight); its origin is its top edge
       { const geo = new THREE.BoxGeometry(DOOR.x1 - DOOR.x0, 0.1, RAMP.len); geo.translate(0, -0.05, RAMP.len / 2);
@@ -792,7 +811,7 @@ const Ship = (() => {
     // ---------- the airlock: a slim outer hatch in the hull, a small chamber, an inner door into the bay ----------
     buildAirlock() {
       const A = AIRLOCK, D = 'darkmetal', W = SHIP.doorX1 - SHIP.doorX0, Hd = SHIP.doorH, cx = (SHIP.doorX0 + SHIP.doorX1) / 2;
-      const dm = MATS.get('darkmetal'), wallM = MATS.rep('metal', 0.5, 0.5), hullM = this.cm.hullPanel;
+      const dm = MATS.get('darkmetal'), wallM = MATS.rep('metal', 0.34, 0.34), hullM = this.cm.hullPanel;
       // a rectangle with rounded top corners, standing on y = 0 (centred on x = 0)
       const archR = (w, h, r) => { const s = new THREE.Shape(), a = -w / 2, b = w / 2; s.moveTo(a, 0); s.lineTo(b, 0); s.lineTo(b, h - r); s.quadraticCurveTo(b, h, b - r, h); s.lineTo(a + r, h); s.quadraticCurveTo(a, h, a, h - r); s.closePath(); return s; };
       const ext = (shape, depth, bevel) => new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: !!bevel, bevelThickness: bevel || 0, bevelSize: bevel || 0, bevelSegments: 2, curveSegments: 10 });
@@ -813,6 +832,8 @@ const Ship = (() => {
       const door = new THREE.Group(); door.position.set(cx, 0, 4.22); this.group.add(door);
       { const s = archR(W - 0.02, Hd - 0.01, 0.19), win = new THREE.Path(); win.absarc(0, 1.55, 0.15, 0, TAU, true); s.holes.push(win);
         const g = ext(s, 0.05, 0.01); g.translate(0, 0, -0.025); meshAt(g, hullM, 0, 0, 0, 0, door);
+        // (its inside is the chamber's own bare steel, not the hull's paint and lettering seen through backwards)
+        { const ins = new THREE.Mesh(new THREE.ShapeGeometry(s, 10), wallM); ins.position.z = -0.0362; ins.rotation.y = Math.PI; ins.receiveShadow = true; door.add(ins); }
         const gl = new THREE.Mesh(new THREE.CircleGeometry(0.15, 24), this.glassMat); gl.position.set(0, 1.55, 0); door.add(gl);
         // (the inside's ring and grab kept flat to the plate, so they clear the cabin wall as it slides away behind it)
         for (const z of [-0.026, 0.04]) { const ring = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.018, 6, 24), dm); ring.position.set(0, 1.55, z); door.add(ring); }
@@ -822,10 +843,10 @@ const Ship = (() => {
       this.doorMesh = door;
       // the chamber: two side walls and an inner wall, all up to the ceiling
       const depth = 4.0 - A.z0, zc = (4.0 + A.z0) / 2;
-      for (const x of [A.x0 + 0.04, A.x1 - 0.04]) this.box(0.08, H, depth, wallM, x, H / 2, zc);
-      this.box(A.ix0 - A.x0, H, 0.1, wallM, (A.x0 + A.ix0) / 2, H / 2, A.z0);
-      this.box(A.x1 - A.ix1, H, 0.1, wallM, (A.x1 + A.ix1) / 2, H / 2, A.z0);
-      this.box(A.ix1 - A.ix0, H - A.ih, 0.1, wallM, cx, A.ih + (H - A.ih) / 2, A.z0);
+      for (const x of [A.x0 + 0.04, A.x1 - 0.04]) this.sheet(this.box(0.08, H, depth, wallM, x, H / 2, zc));
+      this.sheet(this.box(A.ix0 - A.x0, H, 0.1, wallM, (A.x0 + A.ix0) / 2, H / 2, A.z0));
+      this.sheet(this.box(A.x1 - A.ix1, H, 0.1, wallM, (A.x1 + A.ix1) / 2, H / 2, A.z0));
+      this.sheet(this.box(A.ix1 - A.ix0, H - A.ih, 0.1, wallM, cx, A.ih + (H - A.ih) / 2, A.z0));
       const iw = A.ix1 - A.ix0;
       trim(iw, A.ih, A.z0 + 0.05, 0, dm); trim(iw, A.ih, A.z0 - 0.05 - 0.045, 0, dm);
       this.sign('CHECK SEAL BEFORE\nCYCLING THE LOCK', 0.5, 0.2, A.x0 + 0.085, 1.8, zc, Math.PI / 2, { w: 256, h: 100, size: 22, bg: '#d8cfb0', fg: '#2a2418' });
@@ -839,7 +860,11 @@ const Ship = (() => {
         const sh = new THREE.Shape(), e = 0.008, r = 0.19, h = A.ih + 0.03, top = h - e, inner = -s * (hw / 2 - e), outer = s * (hw / 2 + 0.04 - e);
         // only the outer top corner is rounded, so the two halves together make the arch
         sh.moveTo(inner, e); sh.lineTo(outer, e); sh.lineTo(outer, top - r); sh.quadraticCurveTo(outer, top, outer - s * r, top); sh.lineTo(inner, top); sh.closePath();
-        const geo = ext(sh, 0.045, e); geo.translate(0, 0, -0.022); meshAt(geo, leafM, 0, 0, 0, 0, g);
+        const geo = ext(sh, 0.045, e); geo.translate(0, 0, -0.022);
+        // (its paint laid on as one sheet across the pair, as if cut from one door, so the halves don't show the same
+        // marks side by side; each carries its part of it as it slides)
+        { const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) + s * hw / 2); }
+        meshAt(geo, leafM, 0, 0, 0, 0, g);
         // (the seal stands proud of both faces, so it never flickers through the door where the halves meet)
         const seal = new THREE.Mesh(new THREE.BoxGeometry(0.02, h - 0.03, 0.075), MATS.get('rubber')); seal.position.set(-s * (hw / 2 - 0.01), (h - 0.03) / 2 + 0.005, 0); g.add(seal);
         const band = new THREE.Mesh(new THREE.BoxGeometry(hw - 0.06, 0.08, 0.078), MATS.get('hazard')); band.position.set(0, 0.15, 0); g.add(band);
@@ -851,8 +876,8 @@ const Ship = (() => {
       // a slim pocket either side on the bay wall: the halves slide away into them out of sight
       for (const s of [-1, 1]) {
         const xa = cx + s * (hw - 0.01), xb = cx + s * (2 * hw + 0.07), xm = (xa + xb) / 2, wp = Math.abs(xb - xa), hp = A.ih + 0.04;
-        this.box(wp, hp, 0.03, wallM, xm, hp / 2, A.z0 - 0.225);
-        this.box(0.03, hp, 0.2, wallM, xb, hp / 2, A.z0 - 0.14);
+        this.sheet(this.box(wp, hp, 0.03, wallM, xm, hp / 2, A.z0 - 0.225));
+        this.sheet(this.box(0.03, hp, 0.2, wallM, xb, hp / 2, A.z0 - 0.14));
         this.pb(D, wp + 0.03, 0.03, 0.23, xm, hp + 0.015, A.z0 - 0.13);
         this.pb(D, 0.035, hp, 0.04, xa, hp / 2, A.z0 - 0.225);
         this.col(Math.min(xa, xb), Math.max(xa, xb), A.z0 - 0.25, A.z0 - 0.04);
@@ -2683,9 +2708,12 @@ const Ship = (() => {
       // stars, the band of another galaxy, the world we're bound for small in the middle, and toward its rim the whole
       // of that sky again and again in thinner and thinner rings, wound round the throat on the way through. Round it
       // our own sky is bent out of true: stars dragged into arcs, the world we're leaving smeared round the edge if
-      // it's near. Nothing about it glows; it's all just light, bent. Then the ship goes in. In the throat the far sky
-      // hangs ahead in a window and ours behind, each wound round the walls in rings that slide back past as the ship
-      // goes through, the window ahead opening out until it's all there is; coming out, the mouth behind shrinks away
+      // it's near. It spins (uTwist, uTime), a whirlpool: the rings toward the rim curl into arms, and our sky is
+      // dragged round with it. Its rim burns with the light piled up there, split blue and red (uRim), and opening, it
+      // throws a ring of light out across the sky (uShock). Then the ship goes in. In the throat the far sky hangs
+      // ahead in a window and ours behind, each wound round the walls in rings, the throat a spiral the ship screws
+      // down through, and light from both ends drawn out along the walls into streaks of colour streaming back past
+      // (uStreak), the window ahead opening out until it's all there is; coming out, the mouth behind shrinks away
       // to nothing.
       // It's drawn on a dome round the eye, each pixel's line of sight bent as it would be (see uMode), over a snapshot
       // of the sky out here (skyShot: as it is when the lever's pulled; then, from in the throat, the one we're bound
@@ -2696,12 +2724,13 @@ const Ship = (() => {
       this.holeU = {
         tSky: { value: null }, tFar: { value: null }, uFarMix: { value: 0 }, uMode: { value: 0 }, uP: { value: V(400, 0, 0) }, uA: { value: 0 }, uL: { value: new THREE.Vector2(HOLE.L, 0) },
         uBend: { value: new THREE.Vector2(HOLE.bend, HOLE.mass) }, uTexel: { value: 0.003 }, uK: { value: 0 }, uGlint: { value: 0 },
+        uTwist: { value: HOLE.twist }, uTime: { value: 0 }, uRim: { value: 0 }, uShock: { value: new THREE.Vector2(0, 1) }, uStreak: { value: 0 },
         uFarM: { value: new THREE.Matrix3() }, uFarQ: { value: new THREE.Matrix3() }, uFarSun: { value: V(0, 1, 0) }, uGal: { value: V(0, 0, 1) }, tObj: { value: null }, uObj: { value: 0 },
       };
       this.hole = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), new THREE.ShaderMaterial({
         uniforms: this.holeU,
         vertexShader: 'varying vec3 vD; void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vD = wp.xyz - cameraPosition; gl_Position = projectionMatrix * viewMatrix * wp; }',
-        fragmentShader: `uniform samplerCube tSky, tFar, tObj; uniform float uMode, uA, uTexel, uK, uGlint, uFarMix, uObj; uniform vec2 uL, uBend;
+        fragmentShader: `uniform samplerCube tSky, tFar, tObj; uniform float uMode, uA, uTexel, uK, uGlint, uFarMix, uObj, uTwist, uTime, uRim, uStreak; uniform vec2 uL, uBend, uShock;
           uniform vec3 uP, uFarSun, uGal; uniform mat3 uFarM, uFarQ; varying vec3 vD;
           float hs(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
           float vn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -2737,8 +2766,10 @@ const Ship = (() => {
             c += vec3(1.0, 0.95, 0.86) * (400.0 * ss * ss / sw * exp(-ds * ds / sw) + 0.15 * exp(-ds * 30.0));
             return c;
           }
+          // v turned about the unit axis k by r
+          vec3 turn(vec3 v, vec3 k, float r){ float c = cos(r), s = sin(r); return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c); }
           void main(){
-            vec3 d = normalize(vD), sd = d; float far = 0.0, a = 1.0;
+            vec3 d = normalize(vD), sd = d; float far = 0.0, a = 1.0; vec3 glow = vec3(0.0);
             if (uMode < 0.5) {
               // from outside, a mouth uA across at uP. A line of sight into it comes out of the other one, turned on the
               // way through the throat: straight on through the middle, further and further round toward the rim, until
@@ -2747,24 +2778,49 @@ const Ship = (() => {
               float tc = dot(uP, d); vec3 e = uP - d * tc; float be = length(e); vec3 n = e / max(be, 1e-6 * D);
               float x = (tc > 0.0 ? be : D) / uA;
               if (tc > 0.0 && x < 1.0) {
-                float beta = asin(x) + uL.x * x / sqrt(max(1.0 - x * x, 1e-7));
+                float wind = uL.x * x / sqrt(max(1.0 - x * x, 1e-7)), beta = asin(x) + wind;
                 sd = c * cos(beta) - n * sin(beta); far = 1.0;
+                // (it spins: the further round the far sky's wound, the harder it's dragged round with it, so the rings
+                // toward the rim curl into arms that wheel round faster than the middle)
+                sd = turn(sd, c, uTwist * wind + uTime * 0.9 * min(wind, 6.0));
               } else {
                 // one passing by is bent in round it (the closer, the more: by the rim it's taken right round, our whole
                 // sky drawn into a thin ring there); one heading away only by what pulls on it on the way out
                 float xx = max(x, 1.00001), al = uBend.x * -log(1.0 - 1.0 / (xx * xx)) + uBend.y / xx;
-                if (tc <= 0.0) al *= 0.5 * be * be / (D * D);
+                al *= tc > 0.0 ? 0.5 + 0.5 * tc / D : 0.5 * be * be / (D * D);
                 sd = d * cos(al) + n * sin(al);
+                // (and dragged round it the way it turns, our stars drawn out into a whirlpool round the rim)
+                sd = turn(sd, c, uTwist * 1.6 * al + uTime * 0.6 * min(al * al, 2.0));
                 // (where it's bent by less than the snapshot can show, the sky itself shows through)
                 a = smoothstep(0.3, 1.5, al / uTexel);
+              }
+              if (tc > 0.0) {
+                // the rim: light from everywhere at once piling up at the edge, split into its colours, blue inside the
+                // edge and red outside it; and when it opens, a ring of it thrown out across the sky (uShock: how much,
+                // and where, in the mouth's radii)
+                float r = x - 1.0, rim = exp(-abs(r) * 26.0) + 0.2 * exp(-abs(r) * 6.0);
+                vec3 hue = r < 0.0 ? mix(vec3(0.35, 0.6, 1.6), vec3(0.9, 0.95, 1.3), exp(r * 30.0)) : mix(vec3(1.5, 0.55, 0.25), vec3(1.2, 1.0, 0.85), exp(-r * 30.0));
+                glow += hue * rim * uRim;
+                float sr = (x - uShock.y) * 9.0 / uShock.y;
+                glow += mix(vec3(0.5, 0.7, 1.4), vec3(1.3, 0.6, 0.9), smoothstep(-1.0, 1.0, sr)) * exp(-sr * sr) * uShock.x;
               }
             } else {
               // in the throat: ahead the far mouth's sky, behind ours, each wound round the walls the longer the throat
               // still to go to that end (uL: ahead, behind, in the throat's radii)
               vec3 c = normalize(uP); float cp = dot(d, c); vec3 e = d - c * cp; float el = length(e); vec3 az = e / max(el, 1e-6);
-              if (cp >= 0.0) { float beta = asin(min(el, 1.0)) + uL.x * el / max(cp, 1e-5); sd = c * cos(beta) + az * sin(beta); }
-              else { float beta = asin(min(el, 1.0)) + uL.y * el / max(-cp, 1e-5); sd = -c * cos(beta) + az * sin(beta); }
+              float wind = (cp >= 0.0 ? uL.x : uL.y) * el / max(abs(cp), 1e-5), beta = asin(min(el, 1.0)) + wind;
+              if (cp >= 0.0) sd = c * cos(beta) + az * sin(beta); else sd = -c * cos(beta) + az * sin(beta);
+              // (the throat turns as it goes, the walls a spiral the ship screws down through)
+              sd = turn(sd, c, uTwist * 0.8 * wind + uTime * 1.6 * min(wind, 8.0));
               far = cp >= 0.0 ? 1.0 : 0.0;
+              // the walls: light from both ends stretched out along them into streaks, sliding back past as the ship goes
+              // through, blue and violet coming on, red going away
+              vec3 u1 = normalize(cross(c, abs(c.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0))), u2 = cross(c, u1);
+              float ang = atan(dot(az, u2), dot(az, u1)) + uTwist * 0.8 * wind + uTime * 0.7, depth = log(1.0 + wind) * 3.0 - uTime * 2.4 * sign(cp);
+              float st = vn(vec3(cos(ang) * 9.0, sin(ang) * 9.0, depth)) * 0.7 + vn(vec3(cos(ang) * 23.0, sin(ang) * 23.0, depth * 1.7 + 4.0)) * 0.3;
+              st = pow(smoothstep(0.45, 0.95, st), 2.0) * smoothstep(0.2, 2.5, wind) * (1.0 - smoothstep(30.0, 80.0, wind));
+              vec3 tint = 0.6 + 0.4 * cos(6.2832 * (depth * 0.11 + ang * 0.159 + vec3(0.0, 0.33, 0.67)));
+              glow += mix(vec3(1.3, 0.5, 0.3), vec3(0.4, 0.6, 1.5), step(0.0, cp)) * tint * st * uStreak;
             }
             vec3 gx = dFdx(sd), gy = dFdy(sd), px = fwidth(d);
             // (the far side as it's laid out from the far mouth: the middle of this one turned onto the way to the world)
@@ -2784,7 +2840,7 @@ const Ship = (() => {
             // (a mouth too small to make out still lets the far side's light through: a new star, where space bends)
             if (uMode < 0.5 && uGlint > 0.0) { float th = length(d - normalize(uP)), pw = max(length(px), 1e-5);
               float gl = uGlint * (exp(-th * th / (pw * pw * 3.0)) + 0.04 * exp(-th / (pw * 5.0))); col += vec3(0.86, 0.92, 1.0) * gl; a = max(a, min(1.0, gl)); }
-            gl_FragColor = vec4(col * a * uK, a * uK);
+            gl_FragColor = vec4((col * a + glow) * uK, a * uK);
           }`,
         side: THREE.BackSide, depthTest: false, depthWrite: false, transparent: true,
         blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,

@@ -3625,10 +3625,10 @@ const G = {
       const J = JUMP, t = s.t, H = S.holeU, A = HOLE.a;
       // (first, a snapshot of the sky as it stands, for the mouth to bend; through it, the sky we're bound for)
       // (and on the next frame, one of the world we're bound for, for the mouth to show it: farShot)
-      if (!s.shot) { s.shot = true; S.holeShot = 0; S.holeFar(s.seed); H.uMode.value = 0; H.uL.value.set(HOLE.L, 0); H.uFarMix.value = 0; H.uObj.value = 0; S.holeK = null; }
+      if (!s.shot) { s.shot = true; S.holeShot = 0; S.holeFar(s.seed); H.uMode.value = 0; H.uL.value.set(HOLE.L, 0); H.uFarMix.value = 0; H.uObj.value = 0; S.holeK = null; H.uStreak.value = 0; H.uShock.value.set(0, 1); }
       else if (!s.objShot) { s.objShot = true; S.holeObj = G.orbitSetup(s.to); }
       if (t < J.punch) {
-        const u = t / J.punch; G.fovAdd = -5 * u * u; Player.addShake(0.05 + 0.3 * u * u);
+        const u = t / J.punch; G.fovAdd = -10 * u * u; Player.addShake(0.05 + 0.45 * u * u);
         // a pinprick, a new star where space starts to bend; then, in a blink, the mouth, a ball as wide as a hand at
         // arm's length; it hangs there while the drive builds, and the ship surges in
         const pin = sstep(0.55, 0.95, t), open = sstep(0.95, 1.2, t), ease = 1 - Math.pow(1 - open, 3) + 0.06 * Math.sin(Math.PI * open);
@@ -3639,15 +3639,19 @@ const G = {
         S.hole.visible = pin > 0; H.uK.value = 1; H.uA.value = Math.max(a, 0.02); H.uP.value.set(1, 0.06 * (1 - rush), 0.14 * (1 - rush)).setLength(D);
         // (the world we're bound for straight through the middle of it)
         H.uFarQ.value.setFromMatrix4(_holeM.makeRotationFromQuaternion(_holeQ.setFromUnitVectors(_holeC.copy(H.uP.value).normalize(), S.holeW)));
-        H.uGlint.value = (3 + 1.5 * Math.sin(t * 37) * Math.sin(t * 23)) * pin * (1 - sstep(0.0, 0.6, open));
-        if (!s.opened && open > 0) { s.opened = true; Player.addShake(0.35); }
-        R.fx.warp = 0.12 * rush;
+        H.uGlint.value = (5 + 2.5 * Math.sin(t * 37) * Math.sin(t * 23)) * pin * (1 - sstep(0.0, 0.6, open));
+        if (!s.opened && open > 0) { s.opened = true; Player.addShake(0.6); R.fx.flash = Math.max(R.fx.flash, 0.1); }
+        // (it turns, faster as the ship's drawn in; its rim burns; opening, it throws a ring of light out across the sky)
+        H.uTime.value = t * (0.6 + 1.4 * rush); H.uRim.value = open * (0.5 + 0.12 * Math.sin(t * 11) + 0.8 * rush);
+        const sh = Math.max(0, t - 0.95); H.uShock.value.set(open > 0 ? 0.9 * Math.exp(-sh * 2.5) : 0, 1 + 9 * sh);
+        R.fx.warp = 0.06 * open + 0.3 * rush;
       } else if (t < J.drop) {
         if (!s.punched) {
           // (through the mouth: the far sky all round for a moment. Here the world we're bound for is set up, out
           // ahead where we'll come out, though nothing of it shows in the throat but what the snapshot of it carries,
           // which the far end of the throat comes to show as it comes up)
-          s.punched = true; R.fx.flash = Math.max(R.fx.flash, 0.12); SFX.play('warp_in', null, { vol: 1 });
+          s.punched = true; R.fx.flash = Math.max(R.fx.flash, 0.4); Player.addShake(0.8); SFX.play('warp_in', null, { vol: 1 });
+          H.uRim.value = 0; H.uShock.value.set(0, 1);
           S.inWarp = true; H.uMode.value = 1; H.uGlint.value = 0; H.uP.value.set(1, 0, 0);
           G.jumping = false; G.applyRunVisuals(); G.jumping = true; S.arrive = 0; S.arriveK = S.holeK || 14; S.turn = 1; S.holeShot = 1;
         }
@@ -3659,15 +3663,17 @@ const G = {
         // (the world we're bound for straight down the middle at first, settling to where it really is from where we'll
         // come out)
         H.uFarQ.value.setFromMatrix4(_holeM.makeRotationFromQuaternion(_holeQ.setFromUnitVectors(_holeC.set(1, 0, 0), S.holeW).slerp(_holeI, sstep(0.1, 0.5, u))));
-        G.fovAdd = 8 * Math.sin(Math.PI * Math.min(1, u * 1.2)); Player.addShake(0.2 + 0.1 * Math.sin(Math.PI * u));
+        G.fovAdd = 16 * Math.sin(Math.PI * Math.min(1, u * 1.2)); Player.addShake(0.28 + 0.15 * Math.sin(Math.PI * u) + 0.1 * Math.sin(t * 7) ** 2);
         S.stars.material.uniforms.uFade.value = 0;
-        R.fx.warp = 0.1 + 0.05 * Math.sin(t * 3.1);
+        // (the throat turning round the ship, its walls streaming past, hardest in the middle of the run through)
+        H.uTime.value = 3 + (t - J.punch) * 1.3; H.uStreak.value = 1.2 * sstep(0, 0.15, u) * (1 - sstep(0.75, 1, u));
+        R.fx.warp = 0.2 + 0.07 * Math.sin(t * 3.1);
       } else {
         if (!s.dropped) {
           // (out of the far mouth; it's behind us now, the old sky in it)
           s.dropped = true; SFX.play('warp_out', null, { vol: 1 });
           S.inWarp = false; G.jumping = false; G.applyRunVisuals(); S.arrive = 0;
-          H.uMode.value = 0; S.holeTurn();
+          H.uMode.value = 0; S.holeTurn(); H.uStreak.value = 0; R.fx.flash = Math.max(R.fx.flash, 0.25); Player.addShake(0.5);
         }
         const u = (t - J.drop) / (J.end - J.drop), b = t - J.drop;
         G.fovAdd = 8 * (1 - sstep(0, 0.4, b)); Player.addShake(0.25 * (1 - u));
@@ -3679,10 +3685,11 @@ const G = {
         const shut = sstep(0.15, 0.9, b), a = A * (1 - shut) * (1 + 0.04 * Math.sin(b * 9));
         S.hole.visible = b < 1.3; H.uA.value = Math.max(a, 0.02); H.uP.value.set(-A * (1.15 + 9 * b * b), 0, 0); H.uK.value = 1;
         H.uGlint.value = 2.5 * sstep(0.6, 0.85, b) * (1 - sstep(0.95, 1.25, b));
+        H.uTime.value = 9 + b * 2; H.uRim.value = 0.9 * (1 - shut);
         if (b > 1.3) S.holeFree();
         // dropping out nose-on to the new world, the ship eases round into its orbit as it brakes
         S.turn = 1 - sstep(J.drop + 1.4, J.end, t);
-        R.fx.warp = 0.1 * Math.pow(Math.max(0, 1 - b / 0.6), 2);
+        R.fx.warp = 0.25 * Math.pow(Math.max(0, 1 - b / 0.8), 2);
         if (t > J.end) { S.arrive = 1; S.turn = 0; S.stars.material.uniforms.uFade.value = 1; G.fovAdd = 0; G.seq = null; R.fx.warp = 0; S.holeFree(); }
       }
     } else if (s.kind === 'doomed') {

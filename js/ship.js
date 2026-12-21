@@ -640,7 +640,7 @@ const Ship = (() => {
       // (the roof slab, with the roof hatch's trunk opening cut right through it, so the hatch can be seen through, both ways)
       { const sh = new THREE.Shape(); sh.moveTo(-1.825 - 5.525, -4.17); sh.lineTo(-1.825 + 5.525, -4.17); sh.lineTo(-1.825 + 5.525, 4.17); sh.lineTo(-1.825 - 5.525, 4.17); sh.closePath();
         const ho = new THREE.Path(); ho.absarc(ROOF.hx, ROOF.hz, 0.445, 0, TAU, true); sh.holes.push(ho);
-        this.extrude(sh, 0.1, metal, new THREE.Matrix4().makeRotationX(Math.PI / 2).premultiply(new THREE.Matrix4().makeTranslation(0, H + 0.1, 0))); }
+        this.extrude(sh, 0.1, MATS.rep('metal', 0.34, 0.34), new THREE.Matrix4().makeRotationX(Math.PI / 2).premultiply(new THREE.Matrix4().makeTranslation(0, H + 0.1, 0))); }
       // (the walls' sheet metal is laid on by where it stands, as the side walls' is: see sheet)
       const wallS = MATS.rep('metal', 0.34, 0.34);
       this.sheet(this.box(0.3, H, 8.34, wallS, -7.2, H / 2, 0)); // back wall
@@ -832,6 +832,8 @@ const Ship = (() => {
       const door = new THREE.Group(); door.position.set(cx, 0, 4.22); this.group.add(door);
       { const s = archR(W - 0.02, Hd - 0.01, 0.19), win = new THREE.Path(); win.absarc(0, 1.55, 0.15, 0, TAU, true); s.holes.push(win);
         const g = ext(s, 0.05, 0.01); g.translate(0, 0, -0.025); meshAt(g, hullM, 0, 0, 0, 0, door);
+        // (its inside is the chamber's own bare steel, not the hull's paint and lettering seen through backwards)
+        { const ins = new THREE.Mesh(new THREE.ShapeGeometry(s, 10), wallM); ins.position.z = -0.0362; ins.rotation.y = Math.PI; ins.receiveShadow = true; door.add(ins); }
         const gl = new THREE.Mesh(new THREE.CircleGeometry(0.15, 24), this.glassMat); gl.position.set(0, 1.55, 0); door.add(gl);
         // (the inside's ring and grab kept flat to the plate, so they clear the cabin wall as it slides away behind it)
         for (const z of [-0.026, 0.04]) { const ring = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.018, 6, 24), dm); ring.position.set(0, 1.55, z); door.add(ring); }

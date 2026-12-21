@@ -10673,6 +10673,22 @@ const Ship = (() => {
     // ---------- helpers ----------
     mesh(geo, mat, parent = this.group) { const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; }
     box(w, h, d, mat, x, y, z, ry = 0, parent = this.group) { const m = this.mesh(new THREE.BoxGeometry(w, h, d), mat, parent); m.position.set(x, y, z); m.rotation.y = ry; return m; }
+    // lay a box's texture on by where it stands in the ship, a metre of sheet to a metre of wall (the material's own
+    // repeat sets the size of the sheet): panels side by side carry the same sheet on across them, so two halves of a
+    // wall never show the same scratches twice and a long one isn't stretched, and it reads the right way round on
+    // every face
+    sheet(m) {
+      const g = m.geometry, p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv;
+      m.updateMatrix(); const M = m.matrix, N = new THREE.Matrix3().getNormalMatrix(M), v = V(), w = V();
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i).applyMatrix4(M); w.fromBufferAttribute(n, i).applyMatrix3(N);
+        const ax = Math.abs(w.x), ay = Math.abs(w.y), az = Math.abs(w.z);
+        if (ax >= ay && ax >= az) uv.setXY(i, w.x > 0 ? -v.z : v.z, v.y);
+        else if (ay >= az) uv.setXY(i, v.x, w.y > 0 ? -v.z : v.z);
+        else uv.setXY(i, w.z > 0 ? v.x : -v.x, v.y);
+      }
+      uv.needsUpdate = true; return m;
+    }
     cyl(r1, r2, h, mat, x, y, z, rx = 0, ry = 0, rz = 0, seg = 16) { const m = this.mesh(new THREE.CylinderGeometry(r1, r2, h, seg), mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); return m; }
     strut(a, b, t, mat) { const len = a.distanceTo(b); const m = this.mesh(new THREE.BoxGeometry(t, t, len), mat); m.position.copy(a).add(b).multiplyScalar(0.5); m.lookAt(b); return m; }
     extrude(shape, depth, mat, m4) { const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 20 }); if (m4) g.applyMatrix4(m4); return this.mesh(g, mat); }
@@ -10895,13 +10911,15 @@ const Ship = (() => {
       { const sh = new THREE.Shape(); sh.moveTo(-1.825 - 5.525, -4.17); sh.lineTo(-1.825 + 5.525, -4.17); sh.lineTo(-1.825 + 5.525, 4.17); sh.lineTo(-1.825 - 5.525, 4.17); sh.closePath();
         const ho = new THREE.Path(); ho.absarc(ROOF.hx, ROOF.hz, 0.445, 0, TAU, true); sh.holes.push(ho);
         this.extrude(sh, 0.1, metal, new THREE.Matrix4().makeRotationX(Math.PI / 2).premultiply(new THREE.Matrix4().makeTranslation(0, H + 0.1, 0))); }
-      this.box(0.3, H, 8.34, metal, -7.2, H / 2, 0); // back wall
+      // (the walls' sheet metal is laid on by where it stands, as the side walls' is: see sheet)
+      const wallS = MATS.rep('metal', 0.34, 0.34);
+      this.sheet(this.box(0.3, H, 8.34, wallS, -7.2, H / 2, 0)); // back wall
       this.sideWall(-4.0, -1, -7.05, 3.6, [-2.2, -5.0]);
       this.sideWall(4.0, 1, -7.05, 3.6, [2.5, -5.8], [SHIP.doorX0, SHIP.doorX1]);
       // bulkhead between bay and cockpit
-      this.box(0.2, H, 3.1, metal, 3.6, H / 2, -2.65);
-      this.box(0.2, H, 3.1, metal, 3.6, H / 2, 2.65);
-      this.box(0.2, H - 2.4, 2.2, metal, 3.6, 2.4 + (H - 2.4) / 2, 0);
+      this.sheet(this.box(0.2, H, 3.1, wallS, 3.6, H / 2, -2.65));
+      this.sheet(this.box(0.2, H, 3.1, wallS, 3.6, H / 2, 2.65));
+      this.sheet(this.box(0.2, H - 2.4, 2.2, wallS, 3.6, 2.4 + (H - 2.4) / 2, 0));
       this.box(0.12, 2.4, 0.12, hz, 3.6, 1.2, -1.1); this.box(0.12, 2.4, 0.12, hz, 3.6, 1.2, 1.1);
       // the ramp under the hatch (it slides back under the deck for flight); its origin is its top edge
       { const geo = new THREE.BoxGeometry(DOOR.x1 - DOOR.x0, 0.1, RAMP.len); geo.translate(0, -0.05, RAMP.len / 2);
@@ -11063,7 +11081,7 @@ const Ship = (() => {
     // ---------- the airlock: a slim outer hatch in the hull, a small chamber, an inner door into the bay ----------
     buildAirlock() {
       const A = AIRLOCK, D = 'darkmetal', W = SHIP.doorX1 - SHIP.doorX0, Hd = SHIP.doorH, cx = (SHIP.doorX0 + SHIP.doorX1) / 2;
-      const dm = MATS.get('darkmetal'), wallM = MATS.rep('metal', 0.5, 0.5), hullM = this.cm.hullPanel;
+      const dm = MATS.get('darkmetal'), wallM = MATS.rep('metal', 0.34, 0.34), hullM = this.cm.hullPanel;
       // a rectangle with rounded top corners, standing on y = 0 (centred on x = 0)
       const archR = (w, h, r) => { const s = new THREE.Shape(), a = -w / 2, b = w / 2; s.moveTo(a, 0); s.lineTo(b, 0); s.lineTo(b, h - r); s.quadraticCurveTo(b, h, b - r, h); s.lineTo(a + r, h); s.quadraticCurveTo(a, h, a, h - r); s.closePath(); return s; };
       const ext = (shape, depth, bevel) => new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: !!bevel, bevelThickness: bevel || 0, bevelSize: bevel || 0, bevelSegments: 2, curveSegments: 10 });
@@ -11093,10 +11111,10 @@ const Ship = (() => {
       this.doorMesh = door;
       // the chamber: two side walls and an inner wall, all up to the ceiling
       const depth = 4.0 - A.z0, zc = (4.0 + A.z0) / 2;
-      for (const x of [A.x0 + 0.04, A.x1 - 0.04]) this.box(0.08, H, depth, wallM, x, H / 2, zc);
-      this.box(A.ix0 - A.x0, H, 0.1, wallM, (A.x0 + A.ix0) / 2, H / 2, A.z0);
-      this.box(A.x1 - A.ix1, H, 0.1, wallM, (A.x1 + A.ix1) / 2, H / 2, A.z0);
-      this.box(A.ix1 - A.ix0, H - A.ih, 0.1, wallM, cx, A.ih + (H - A.ih) / 2, A.z0);
+      for (const x of [A.x0 + 0.04, A.x1 - 0.04]) this.sheet(this.box(0.08, H, depth, wallM, x, H / 2, zc));
+      this.sheet(this.box(A.ix0 - A.x0, H, 0.1, wallM, (A.x0 + A.ix0) / 2, H / 2, A.z0));
+      this.sheet(this.box(A.x1 - A.ix1, H, 0.1, wallM, (A.x1 + A.ix1) / 2, H / 2, A.z0));
+      this.sheet(this.box(A.ix1 - A.ix0, H - A.ih, 0.1, wallM, cx, A.ih + (H - A.ih) / 2, A.z0));
       const iw = A.ix1 - A.ix0;
       trim(iw, A.ih, A.z0 + 0.05, 0, dm); trim(iw, A.ih, A.z0 - 0.05 - 0.045, 0, dm);
       this.sign('CHECK SEAL BEFORE\nCYCLING THE LOCK', 0.5, 0.2, A.x0 + 0.085, 1.8, zc, Math.PI / 2, { w: 256, h: 100, size: 22, bg: '#d8cfb0', fg: '#2a2418' });
@@ -11110,7 +11128,11 @@ const Ship = (() => {
         const sh = new THREE.Shape(), e = 0.008, r = 0.19, h = A.ih + 0.03, top = h - e, inner = -s * (hw / 2 - e), outer = s * (hw / 2 + 0.04 - e);
         // only the outer top corner is rounded, so the two halves together make the arch
         sh.moveTo(inner, e); sh.lineTo(outer, e); sh.lineTo(outer, top - r); sh.quadraticCurveTo(outer, top, outer - s * r, top); sh.lineTo(inner, top); sh.closePath();
-        const geo = ext(sh, 0.045, e); geo.translate(0, 0, -0.022); meshAt(geo, leafM, 0, 0, 0, 0, g);
+        const geo = ext(sh, 0.045, e); geo.translate(0, 0, -0.022);
+        // (its paint laid on as one sheet across the pair, as if cut from one door, so the halves don't show the same
+        // marks side by side; each carries its part of it as it slides)
+        { const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) + s * hw / 2); }
+        meshAt(geo, leafM, 0, 0, 0, 0, g);
         // (the seal stands proud of both faces, so it never flickers through the door where the halves meet)
         const seal = new THREE.Mesh(new THREE.BoxGeometry(0.02, h - 0.03, 0.075), MATS.get('rubber')); seal.position.set(-s * (hw / 2 - 0.01), (h - 0.03) / 2 + 0.005, 0); g.add(seal);
         const band = new THREE.Mesh(new THREE.BoxGeometry(hw - 0.06, 0.08, 0.078), MATS.get('hazard')); band.position.set(0, 0.15, 0); g.add(band);
@@ -11122,8 +11144,8 @@ const Ship = (() => {
       // a slim pocket either side on the bay wall: the halves slide away into them out of sight
       for (const s of [-1, 1]) {
         const xa = cx + s * (hw - 0.01), xb = cx + s * (2 * hw + 0.07), xm = (xa + xb) / 2, wp = Math.abs(xb - xa), hp = A.ih + 0.04;
-        this.box(wp, hp, 0.03, wallM, xm, hp / 2, A.z0 - 0.225);
-        this.box(0.03, hp, 0.2, wallM, xb, hp / 2, A.z0 - 0.14);
+        this.sheet(this.box(wp, hp, 0.03, wallM, xm, hp / 2, A.z0 - 0.225));
+        this.sheet(this.box(0.03, hp, 0.2, wallM, xb, hp / 2, A.z0 - 0.14));
         this.pb(D, wp + 0.03, 0.03, 0.23, xm, hp + 0.015, A.z0 - 0.13);
         this.pb(D, 0.035, hp, 0.04, xa, hp / 2, A.z0 - 0.225);
         this.col(Math.min(xa, xb), Math.max(xa, xb), A.z0 - 0.25, A.z0 - 0.04);

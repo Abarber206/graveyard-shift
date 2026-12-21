@@ -3575,7 +3575,7 @@ const ITEMS = {
   mappad: { name: 'Survey Pad', kind: 'tool', price: 55, weight: 1.2, battery: 360, screen: true, desc: 'A rugged tablet with the site survey on it: the floor you are on, from above, you in the middle. Hold it to read it, click to switch it on. With the Salvage Locator fitted it pins metal scrap close by.' },
   // (a chem light: bend it and it snaps alight, a soft green that lasts a few minutes and can't be put out again; lit, a
   // left click tosses it underarm, so you can see down a corridor before you walk it, or leave a trail back to the door)
-  chem: { name: 'Chem Light', kind: 'tool', price: 6, weight: 0.1, battery: 420, chem: true, lamp: { color: 0x8cff7c, power: 0.5, range: 7, y: 0.03 }, desc: 'Snap it and it glows green for about seven minutes. Toss it ahead to see what is there, or leave a trail home. One use.' },
+  chem: { name: 'Chem Light', kind: 'tool', price: 6, weight: 0.1, battery: 420, chem: true, lamp: { color: 0x8cff7c, power: 0.5, range: 7, y: 0.03 }, desc: 'Snap it and it glows green for about seven minutes. Toss it ahead to see what is there, or leave a trail home: each one carries a locator tag, so a lit one shows on the map aboard. One use.' },
   // (a can of marking paint: hold the click and it sprays where you're looking, on a wall, a floor, a door; everyone sees
   // it, and it stays all day. Each can is its own colour. The bar under it in your pockets is the paint left.)
   spray: { name: 'Spray Paint', kind: 'tool', price: 14, weight: 0.5, battery: 1, paint: true, desc: 'High-visibility marking paint. Hold the click to spray where you are looking: arrows, crosses, the way out. Each can is its own colour.' },
@@ -18195,6 +18195,7 @@ const CrewCam = (() => {
     }
     // what the radar found
     drawBlips(X, Y, t, (b) => b.zone === 'in' && b.lv === L);
+    drawGlows(X, Y, t, (o) => o.y < FAC_Y0 + 60 && fac.levelAt(o.x, o.z, o.y) === L);
     if (more) more(X, Y, (o) => fac.levelAt(o.x, o.z, o.y) === L);
     // the crew on this level
     for (const q of crew) {
@@ -18220,12 +18221,23 @@ const CrewCam = (() => {
     if (G.ext) for (const o of G.ext.interact) tag(o.which === 'fire' ? 'FIRE EXIT' : 'ENTRANCE', X(o.x), Y(o.z), '#ff6a50');
     for (const pod of Pods.list) if (pod.hit) tag(pod.opened ? 'POD (EMPTY)' : 'SUPPLY POD', X(pod.x), Y(pod.z), '#ffd040');
     drawBlips(X, Y, t, (b) => b.zone === 'out');
+    drawGlows(X, Y, t, (o) => o.y >= FAC_Y0 + 60);
     if (more) more(X, Y, () => true);
     for (const q of crew) {
       if (!q.alive || q.zone !== 'out') continue;
       const Q = posOf(q), col = suitCss(q.color), isP = q === p, x = X(Q.x), y = Y(Q.z);
       arrow(x, y, Q.yaw, isP ? 8 : 6, col, isP);
       if (!G.inShip(q)) tag(String(q.name).toUpperCase().slice(0, 12), x, y + 15, col);
+    }
+  }
+  // lit chem lights lying where they were left: each carries a locator tag, so a trail of them shows up on the map as
+  // green dots, and whoever's watching from the ship can talk the crew back along it
+  function drawGlows(X, Y, t, ok) {
+    for (const it of G.items.values()) {
+      if (!it.on || it.holder != null || !ITEMS[it.type].chem || !ok(it.pos)) continue;
+      const x = X(it.pos.x), y = Y(it.pos.z), a = 0.75 + 0.25 * Math.sin(t * 3 + it.id);
+      mg.fillStyle = `rgba(140,255,124,${0.18 * a})`; mg.beginPath(); mg.arc(x, y, 9, 0, TAU); mg.fill();
+      mg.fillStyle = `rgba(160,255,140,${a})`; mg.beginPath(); mg.arc(x, y, 3.4, 0, TAU); mg.fill();
     }
   }
   function drawBlips(X, Y, t, which) {

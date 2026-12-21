@@ -153,6 +153,7 @@ const CrewCam = (() => {
     }
     // what the radar found
     drawBlips(X, Y, t, (b) => b.zone === 'in' && b.lv === L);
+    drawGlows(X, Y, t, (o) => o.y < FAC_Y0 + 60 && fac.levelAt(o.x, o.z, o.y) === L);
     if (more) more(X, Y, (o) => fac.levelAt(o.x, o.z, o.y) === L);
     // the crew on this level
     for (const q of crew) {
@@ -178,12 +179,23 @@ const CrewCam = (() => {
     if (G.ext) for (const o of G.ext.interact) tag(o.which === 'fire' ? 'FIRE EXIT' : 'ENTRANCE', X(o.x), Y(o.z), '#ff6a50');
     for (const pod of Pods.list) if (pod.hit) tag(pod.opened ? 'POD (EMPTY)' : 'SUPPLY POD', X(pod.x), Y(pod.z), '#ffd040');
     drawBlips(X, Y, t, (b) => b.zone === 'out');
+    drawGlows(X, Y, t, (o) => o.y >= FAC_Y0 + 60);
     if (more) more(X, Y, () => true);
     for (const q of crew) {
       if (!q.alive || q.zone !== 'out') continue;
       const Q = posOf(q), col = suitCss(q.color), isP = q === p, x = X(Q.x), y = Y(Q.z);
       arrow(x, y, Q.yaw, isP ? 8 : 6, col, isP);
       if (!G.inShip(q)) tag(String(q.name).toUpperCase().slice(0, 12), x, y + 15, col);
+    }
+  }
+  // lit chem lights lying where they were left: each carries a locator tag, so a trail of them shows up on the map as
+  // green dots, and whoever's watching from the ship can talk the crew back along it
+  function drawGlows(X, Y, t, ok) {
+    for (const it of G.items.values()) {
+      if (!it.on || it.holder != null || !ITEMS[it.type].chem || !ok(it.pos)) continue;
+      const x = X(it.pos.x), y = Y(it.pos.z), a = 0.75 + 0.25 * Math.sin(t * 3 + it.id);
+      mg.fillStyle = `rgba(140,255,124,${0.18 * a})`; mg.beginPath(); mg.arc(x, y, 9, 0, TAU); mg.fill();
+      mg.fillStyle = `rgba(160,255,140,${a})`; mg.beginPath(); mg.arc(x, y, 3.4, 0, TAU); mg.fill();
     }
   }
   function drawBlips(X, Y, t, which) {

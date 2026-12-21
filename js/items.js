@@ -13,7 +13,7 @@ const ITEMS = {
   mappad: { name: 'Survey Pad', kind: 'tool', price: 55, weight: 1.2, battery: 360, screen: true, desc: 'A rugged tablet with the site survey on it: the floor you are on, from above, you in the middle. Hold it to read it, click to switch it on. With the Salvage Locator fitted it pins metal scrap close by.' },
   // (a chem light: bend it and it snaps alight, a soft green that lasts a few minutes and can't be put out again; lit, a
   // left click tosses it underarm, so you can see down a corridor before you walk it, or leave a trail back to the door)
-  chem: { name: 'Chem Light', kind: 'tool', price: 6, weight: 0.1, battery: 420, chem: true, lamp: { color: 0x8cff7c, power: 0.5, range: 7, y: 0.03 }, desc: 'Snap it and it glows green for about seven minutes. Toss it ahead to see what is there, or leave a trail home. One use.' },
+  chem: { name: 'Chem Light', kind: 'tool', price: 6, weight: 0.1, battery: 420, chem: true, lamp: { color: 0x8cff7c, power: 0.5, range: 7, y: 0.03 }, desc: 'Snap it and it glows green for about seven minutes. Toss it ahead to see what is there, or leave a trail home: each one carries a locator tag, so a lit one shows on the map aboard. One use.' },
   // (a can of marking paint: hold the click and it sprays where you're looking, on a wall, a floor, a door; everyone sees
   // it, and it stays all day. Each can is its own colour. The bar under it in your pockets is the paint left.)
   spray: { name: 'Spray Paint', kind: 'tool', price: 14, weight: 0.5, battery: 1, paint: true, desc: 'High-visibility marking paint. Hold the click to spray where you are looking: arrows, crosses, the way out. Each can is its own colour.' },

@@ -100,7 +100,9 @@ const Player = (() => {
   // light (or put out) the lamp in your hand: everyone sees it, and it stays lit if you set it down
   function toggleLamp(it) {
     const d = ITEMS[it.type];
-    if (!it.on && d.battery && it.battery <= 0) { HUD.toast('Battery dead'); return; }
+    if (!it.on && d.battery && it.battery <= 0) { HUD.toast(d.chem ? 'It has gone dark' : 'Battery dead'); return; }
+    // (a chem light, once snapped, can't be put out again)
+    if (d.chem) { if (it.on) return; SFX.play('branch_snap', null, { vol: 0.3, pitch: 2.2 }); it.on = true; G.request({ a: 'lamp', item: it.id, on: true }); return; }
     SFX.play(it.on ? 'click' : d.lamp.fire ? 'match' : 'click', null, { vol: 0.8 });
     it.on = !it.on; G.request({ a: 'lamp', item: it.id, on: it.on });
   }
@@ -528,7 +530,7 @@ const Player = (() => {
       for (const id of me.slots) {
         const it = id != null && G.items.get(id); if (!it) continue;
         const d = ITEMS[it.type];
-        if (d.battery && it.on) { it.battery = Math.max(0, it.battery - dt / (d.battery * cells)); if (it.battery <= 0) { it.on = false; SFX.play('click'); HUD.toast(d.name + ': battery dead'); if (d.lamp) G.request({ a: 'lamp', item: it.id, on: false }); } }
+        if (d.battery && it.on) { it.battery = Math.max(0, it.battery - dt / (d.battery * (d.chem ? 1 : cells))); if (it.battery <= 0) { it.on = false; if (!d.chem) SFX.play('click'); HUD.toast(d.chem ? d.name + ': gone dark' : d.name + ': battery dead'); if (d.lamp) G.request({ a: 'lamp', item: it.id, on: false }); } }
       }
       // ---------- use item ----------
       swingT = Math.max(0, swingT - dt); swingCd -= dt; useCd -= dt; scanCd -= dt; eatT = Math.max(0, eatT - dt); unwrapT = Math.max(0, unwrapT - dt); useT = Math.max(0, useT - dt); throwT = Math.max(0, throwT - dt);
@@ -537,6 +539,16 @@ const Player = (() => {
         const d = ITEMS[cur.type];
         if (Input.lmbP) {
           if (d.light || d.screen || cur.type === 'tracker') { if (cur.battery > 0) { cur.on = !cur.on; SFX.play('click'); } else HUD.toast('Battery dead'); }
+          // a chem light: the first click snaps it alight; after that, a click tosses it underarm where you're looking
+          // (aboard the ship there's nowhere to throw it: set it down instead)
+          else if (d.chem) {
+            if (!cur.on) toggleLamp(cur);
+            else if (useCd <= 0 && !G.playerAboard(me)) {
+              useCd = 0.7; throwT = THROW; SFX.play('swing', null, { vol: 0.35, pitch: 1.4 });
+              const id = cur.id;
+              setTimeout(() => { const e = cam.getWorldPosition(new THREE.Vector3()), dir = cam.getWorldDirection(new THREE.Vector3()); G.request({ a: 'toss', item: id, o: [e.x, e.y, e.z], d: [dir.x, dir.y, dir.z] }); }, THROW * 600);
+            }
+          }
           else if (d.lamp) toggleLamp(cur);
           else if (cur.type === 'shovel' && swingCd <= 0) {
             swingCd = 0.85; swingT = SWING; swungHard = false; SFX.play('swing');

@@ -430,6 +430,16 @@ const G = {
         if (G.shipMoved && G.posAboard(it.vis)) { it.mesh.position.applyMatrix4(G.shipM); it.mesh.quaternion.premultiply(G.shipQ); }
         continue;
       }
+      // a chem light set down (or thrown) burns on where it lies until it's spent, the same on every peer
+      const D = ITEMS[it.type];
+      if (D.chem && it.on) { it.battery = Math.max(0, it.battery - dt / D.battery); if (it.battery <= 0) it.on = false; }
+      if (it.fly) {
+        const f = it.fly; f.t += dt; const k = Math.min(1, f.t / f.dur);
+        it.vis.lerpVectors(f.a, it.pos, k); it.vis.y += Math.sin(k * Math.PI) * Math.min(1, f.a.distanceTo(it.pos) * 0.1);
+        it.mesh.position.copy(it.vis); it.mesh.rotation.set(f.t * 13, it.ry, f.t * 4);
+        if (k >= 1) { it.fly = null; it.vis.copy(it.pos); SFX.play('drop', it.pos, { vol: 0.5, mat: ITEM_MAT[it.type], w: D.weight }); }
+        continue;
+      }
       if (it.vis.y > it.pos.y + 0.001 || Math.abs(it.vis.x - it.pos.x) > 0.001 || Math.abs(it.vis.z - it.pos.z) > 0.001) {
         // (it only gathers speed while it's still coming down: once down, it just slides the last bit into place)
         const up = it.vis.y > it.pos.y + 0.001;
@@ -992,6 +1002,8 @@ const G = {
       it.holder = null; it.pos.set(e.x, e.y, e.z); it.ry = e.ry || 0; it.inShip = !!e.inShip;
       if (e.battery != null) it.battery = e.battery; if (e.on != null) it.on = e.on;
       it.fallV = 0;
+      // (tossed: it leaves the hand and flies there, tumbling)
+      it.fly = e.toss && e.o ? { a: new THREE.Vector3(...e.o), t: 0, dur: e.toss } : null; if (it.fly) it.vis.copy(it.fly.a);
     },
     // the rover: someone takes its console (or lets go of it); someone picks it up or sets it down
     rover(e) {
@@ -1337,6 +1349,14 @@ const G = {
         break;
       }
       case 'throw': G.hostThrow(pid, r); break;
+      case 'toss': {
+        // a lit chem light thrown underarm: it lands where the arc comes down and lies there glowing
+        const it = G.items.get(r.item); if (!it || it.holder !== pid || !ITEMS[it.type].chem || G.playerAboard(p)) return;
+        const end = G.throwPath(p, r.o, r.d, 8);
+        G.emit({ e: 'drop', item: it.id, x: end.pos.x, y: end.pos.y - 0.04, z: end.pos.z, ry: Math.random() * TAU, inShip: false, battery: it.battery, on: it.on, toss: clamp(end.t, 0.25, 1.1), o: r.o });
+        G.addNoise(end.pos, 4, p.zone, pid, 'item');
+        break;
+      }
       case 'noise': {
         const it = G.items.get(r.item); if (!it || it.holder !== pid) return;
         const d = ITEMS[it.type]; if (!d.noise) return;
@@ -1484,7 +1504,7 @@ const G = {
         break;
       }
       case 'charge': {
-        const it = G.items.get(r.item); if (!it || it.holder !== pid || !ITEMS[it.type].battery) return;
+        const it = G.items.get(r.item); if (!it || it.holder !== pid || !ITEMS[it.type].battery || ITEMS[it.type].chem) return;
         // it takes a while: the charger's lamps fill one by one as the cell takes the charge, a sixth at a time, and
         // it's only full once the last is lit (put it away or walk off and it keeps what it got); one thing at a time
         const now = performance.now() / 1000; if (G.charging && now - G.charging.at < 3) return;
@@ -1757,18 +1777,7 @@ const G = {
   hostThrow(pid, r) {
     const p = G.players.get(pid); const it = G.items.get(r.item);
     if (!p || !it || it.holder !== pid || (it.type !== 'stun' && it.type !== 'bomb')) return;
-    const pos = new THREE.Vector3(...r.o), vel = new THREE.Vector3(...r.d).normalize().multiplyScalar(it.type === 'bomb' ? 11 : 13); vel.y += 2.5;
-    const from = pos.clone();
-    for (let i = 0; i < 150; i++) {
-      const prev = pos.clone();
-      pos.addScaledVector(vel, 0.02); vel.y -= 20 * 0.02;
-      if (p.zone === 'in' && G.fac) {
-        if (!G.fac.floorAt(G.fac.ti(pos.x), G.fac.tj(pos.z)) || !G.fac.los(prev.x, prev.z, pos.x, pos.z)) { pos.copy(prev); vel.set(0, vel.y, 0); }
-        const ceil = G.fac.ceilY(pos.x, pos.z, pos.y) - 0.1; if (pos.y > ceil) { pos.y = ceil; vel.y = -Math.abs(vel.y) * 0.3; }
-      }
-      const gnd = p.zone === 'in' ? G.fac.floorY(pos.x, pos.z, pos.y) : G.groundAt(pos.x, pos.z);
-      if (pos.y <= gnd + 0.05) { pos.y = gnd + 0.05; break; }
-    }
+    const from = new THREE.Vector3(...r.o), pos = G.throwPath(p, r.o, r.d, it.type === 'bomb' ? 11 : 13).pos;
     G.emit({ e: 'itemDel', id: it.id });
     const bomb = it.type === 'bomb';
     G.emit({ e: 'throwFx', from: [from.x, from.y, from.z], to: [pos.x, pos.y, pos.z], dur: 0.7, type: it.type, bomb: bomb ? it.id : null });
@@ -1784,6 +1793,23 @@ const G = {
         if (d < 10 && (zone !== 'in' || G.fac.los(at.x, at.z, m.pos.x, m.pos.z, true))) { m.stun = 5.5; if (m.type === 'leech' && m.state === 'attached') m.detach(); }
       }
     } });
+  },
+  // where something thrown from the eye comes down: it flies off walls and ceilings inside, and stops on the floor or
+  // ground (t: how long it was in the air)
+  throwPath(p, o, d, speed) {
+    const pos = new THREE.Vector3(...o), vel = new THREE.Vector3(...d).normalize().multiplyScalar(speed); vel.y += 2.5;
+    let i = 0;
+    for (; i < 150; i++) {
+      const prev = pos.clone();
+      pos.addScaledVector(vel, 0.02); vel.y -= 20 * 0.02;
+      if (p.zone === 'in' && G.fac) {
+        if (!G.fac.floorAt(G.fac.ti(pos.x), G.fac.tj(pos.z)) || !G.fac.los(prev.x, prev.z, pos.x, pos.z)) { pos.copy(prev); vel.set(0, vel.y, 0); }
+        const ceil = G.fac.ceilY(pos.x, pos.z, pos.y) - 0.1; if (pos.y > ceil) { pos.y = ceil; vel.y = -Math.abs(vel.y) * 0.3; }
+      }
+      const gnd = p.zone === 'in' ? G.fac.floorY(pos.x, pos.z, pos.y) : G.groundAt(pos.x, pos.z);
+      if (pos.y <= gnd + 0.05) { pos.y = gnd + 0.05; break; }
+    }
+    return { pos, t: i * 0.02 };
   },
   // a lit charge burns down wherever it is (in a hand, dropped, or where it was thrown) and then goes off
   tickBombs(dt) {
@@ -2301,7 +2327,7 @@ const G = {
         if (!q) { L('INFO ON WHAT? Try STORE.', 'bad'); break; }
         const tool = SHOP_TOOLS.find((k) => k === q || norm(ITEMS[k].name).startsWith(q) || k.startsWith(q));
         const up = Object.keys(UPGRADES).find((k) => k === q || norm(UPGRADES[k].name).startsWith(q) || k.startsWith(q));
-        if (tool) { L(ITEMS[tool].name.toUpperCase() + '  —  $' + ITEMS[tool].price, 'hi'); L(ITEMS[tool].desc); L('Weight: ' + ITEMS[tool].weight + ' kg' + (ITEMS[tool].battery ? '   ·   battery powered' : '')); out.push({ segs: [{ t: '[ BUY ONE ]', cmd: 'buy ' + tool, c: 'btn' }, { t: '   ' }, { t: '[ BACK TO STORE ]', cmd: 'store', c: 'btn dim' }] }); }
+        if (tool) { L(ITEMS[tool].name.toUpperCase() + '  —  $' + ITEMS[tool].price, 'hi'); L(ITEMS[tool].desc); L('Weight: ' + ITEMS[tool].weight + ' kg' + (ITEMS[tool].chem ? '   ·   one use' : ITEMS[tool].battery ? '   ·   battery powered' : '')); out.push({ segs: [{ t: '[ BUY ONE ]', cmd: 'buy ' + tool, c: 'btn' }, { t: '   ' }, { t: '[ BACK TO STORE ]', cmd: 'store', c: 'btn dim' }] }); }
         else if (up) { L(UPGRADES[up].name.toUpperCase() + '  —  $' + UPGRADES[up].price, 'hi'); L(UPGRADES[up].desc); out.push({ segs: [run.upgrades[up] ? { t: 'INSTALLED', c: 'dim' } : { t: '[ INSTALL ]', cmd: 'buy ' + up, c: 'btn' }, { t: '   ' }, { t: '[ BACK TO STORE ]', cmd: 'store', c: 'btn dim' }] }); }
         else L('UNKNOWN ITEM. Try STORE.', 'bad');
         break;
@@ -3138,7 +3164,7 @@ const G = {
       case 'basketTake': { const slot = me.slots[me.sel] == null ? me.sel : me.slots.indexOf(null); if (slot >= 0) G.request({ a: 'basketTake', item: t.ref, slot }); break; }
       case 'charger': {
         const id = me.slots[me.sel], it = id != null && G.items.get(id);
-        if (it && ITEMS[it.type].battery) G.request({ a: 'charge', item: id }); else HUD.toast('Nothing to charge');
+        if (it && ITEMS[it.type].chem) HUD.toast('A chem light can\'t be recharged'); else if (it && ITEMS[it.type].battery) G.request({ a: 'charge', item: id }); else HUD.toast('Nothing to charge');
         break;
       }
       default: break;

@@ -11,6 +11,9 @@ const ITEMS = {
   // (the ship's own ground camera: it comes out with the ramp and is packed away again for flight; not for sale)
   shipcam: { name: 'Ship Camera', kind: 'tool', weight: 4, twoHanded: true, tall: 0.9, desc: "The ship's ground camera on its tripod. Set it down anywhere and it watches the way you face; its feed is on the ship's cams (the deeper in the facility, the weaker its signal)." },
   mappad: { name: 'Survey Pad', kind: 'tool', price: 55, weight: 1.2, battery: 360, screen: true, desc: 'A rugged tablet with the site survey on it: the floor you are on, from above, you in the middle. Hold it to read it, click to switch it on. With the Salvage Locator fitted it pins metal scrap close by.' },
+  // (a chem light: bend it and it snaps alight, a soft green that lasts a few minutes and can't be put out again; lit, a
+  // left click tosses it underarm, so you can see down a corridor before you walk it, or leave a trail back to the door)
+  chem: { name: 'Chem Light', kind: 'tool', price: 6, weight: 0.1, battery: 420, chem: true, lamp: { color: 0x8cff7c, power: 0.5, range: 7, y: 0.03 }, desc: 'Snap it and it glows green for about seven minutes. Toss it ahead to see what is there, or leave a trail home. One use.' },
   // ---- snacks & drinks (left click to have it) ----
   cola: { name: 'Kick Cola', kind: 'food', price: 10, weight: 0.4, desc: 'Warm, flat, mostly sugar. Your legs keep going a while longer.' },
   ration: { name: 'Ration Bar', kind: 'food', price: 8, weight: 0.3, desc: 'Company issue. Tastes like the box it came in. Patches you up a little.' },
@@ -67,14 +70,14 @@ const ITEM_MAT = {
   bell: 'tin', candelabra: 'tin', watch: 'tin', horn: 'tin', kettle: 'tin', trophy: 'tin', lantern: 'tin', toy: 'tin', flashlight: 'tin', proflash: 'tin', stun: 'tin', cola: 'tin', nightshift: 'tin', mystery: 'tin', camera: 'tin', lamp: 'tin',
   flask: 'glass', jar: 'glass', bottle: 'glass', vase: 'porcelain', mask: 'porcelain', doll: 'porcelain',
   painting: 'wood', radio: 'wood', globe: 'wood', skull: 'bone',
-  phone: 'plastic', walkie: 'plastic', tracker: 'plastic', mappad: 'plastic', battery: 'plastic', meter: 'plastic', circuit: 'plastic',
+  phone: 'plastic', walkie: 'plastic', chem: 'plastic', tracker: 'plastic', mappad: 'plastic', battery: 'plastic', meter: 'plastic', circuit: 'plastic',
   teddy: 'soft', gift: 'soft', cash: 'soft', ration: 'soft', bomb: 'soft',
 };
 // flashlight beam intensity per unit of light power (yours and your crewmates')
 const FLASH_K = 75;
 // what the Company actually pays out per listed value (store prices are unaffected)
 const SCRAP_SCALE = 0.55;
-const SHOP_TOOLS = ['flashlight', 'proflash', 'shovel', 'walkie', 'stun', 'tracker', 'mappad', 'cola', 'ration', 'nightshift'];
+const SHOP_TOOLS = ['flashlight', 'proflash', 'shovel', 'walkie', 'stun', 'chem', 'tracker', 'mappad', 'cola', 'ration', 'nightshift'];
 // What eating or drinking does. Timed perks run on your own body (stamina, legs, eyes); healing goes through the host.
 //   drain: stamina use x, regen: stamina recovery x, speed: x, light: exposure x, sway: queasy camera sway
 const PERKS = {
@@ -280,6 +283,16 @@ const ItemMeshes = (() => {
       add(g, cyl(0.0042, 0.0085, 0.085, 8), rub, -0.017, 0.192, 0.004); add(g, sph(0.006, 6), rub, -0.017, 0.236, 0.004);
       add(g, box(0.03, 0.06, 0.006), rub, 0, 0.09, 0.021);
       add(g, box(0.005, 0.004, 0.003), m.eyeRed(), 0.022, 0.141, -0.0182);
+    },
+    // a chem light: a frosted plastic tube with the glow in it, black caps on both ends and a ring to hang it by; it lies
+    // on its side where it's dropped
+    chem(g) {
+      const tube = new THREE.MeshStandardMaterial({ color: 0x3a6a3a, emissive: 0x74ff70, emissiveIntensity: 0, roughness: 0.35, transparent: true, opacity: 0.9 });
+      const cap = M('rubber', { color: 0x151515, roughness: 0.9 });
+      add(g, cyl(0.009, 0.009, 0.13, 10), tube, 0, 0.011, 0, 0, 0, Math.PI / 2).castShadow = false;
+      for (const x of [-0.068, 0.068]) add(g, cyl(0.0105, 0.0105, 0.012, 10), cap, x, 0.011, 0, 0, 0, Math.PI / 2);
+      add(g, new THREE.TorusGeometry(0.008, 0.0018, 5, 10), cap, 0.082, 0.011, 0);
+      g.userData.glow = [{ m: tube, k: 1.5 }];
     },
     stun(g) { add(g, cyl(0.035, 0.035, 0.12), m.green(), 0, 0.06, 0); add(g, cyl(0.02, 0.02, 0.03), m.dsteel(), 0, 0.135, 0); add(g, new THREE.TorusGeometry(0.02, 0.004, 6, 12), m.steel(), 0.03, 0.14, 0, 0, 0, Math.PI / 2); },
     // a handheld motion tracker: an olive shell with a round radar face in a rubber bezel, two buttons, a stub
@@ -972,6 +985,8 @@ const HOLD = {
   shovel: { p: [0.529, -0.08, -0.797], r: holdDir([0.42, 0.62, -0.66], [0.752, 0.249, -1.148]), grip: [-0.189, -0.28, 0.297], gr: [0.85, 0.3, 0] },
   walkie: { p: [0.22, -0.28, -0.42], r: [0.2, 0, 0] },
   stun: { p: [0.24, -0.28, -0.45], r: [0, 0, 0] },
+  // (held upright in the fist, the glow showing over your knuckles)
+  chem: { p: [0.2, -0.24, -0.45], r: [0, 0.3, 1.35], fist: true },
   tracker: { p: [0.0, -0.26, -0.42], r: [0.6, 0, 0] },
   mappad: { p: [0.0, -0.085, -0.33], r: [1.15, 0, 0] },
   shipcam: { p: [0.34, -1.5, -0.66], r: [0.08, 0.55, 0.14] },

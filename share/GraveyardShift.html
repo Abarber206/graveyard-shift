@@ -429,6 +429,15 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
 const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+// a quintic from (p0, v0, a0) to (p1, v1, a1) over T seconds, at s seconds in: [position, velocity, acceleration].
+// Its acceleration never jumps, so anything flown along it is pushed smoothly (no jolt at the joins)
+function quintic(p0, v0, a0, p1, v1, a1, T, s) {
+  const u = clamp(s / T, 0, 1), u2 = u * u, u3 = u2 * u, u4 = u3 * u, u5 = u4 * u, c1 = v0 * T, c2 = a0 * T * T, c4 = v1 * T, c5 = a1 * T * T;
+  const p = p0 * (1 - 10 * u3 + 15 * u4 - 6 * u5) + c1 * (u - 6 * u3 + 8 * u4 - 3 * u5) + c2 * (0.5 * u2 - 1.5 * u3 + 1.5 * u4 - 0.5 * u5) + p1 * (10 * u3 - 15 * u4 + 6 * u5) + c4 * (-4 * u3 + 7 * u4 - 3 * u5) + c5 * (0.5 * u3 - u4 + 0.5 * u5);
+  const v = p0 * (-30 * u2 + 60 * u3 - 30 * u4) + c1 * (1 - 18 * u2 + 32 * u3 - 15 * u4) + c2 * (u - 4.5 * u2 + 6 * u3 - 2.5 * u4) + p1 * (30 * u2 - 60 * u3 + 30 * u4) + c4 * (-12 * u2 + 28 * u3 - 15 * u4) + c5 * (1.5 * u2 - 4 * u3 + 2.5 * u4);
+  const a = p0 * (-60 * u + 180 * u2 - 120 * u3) + c1 * (-36 * u + 96 * u2 - 60 * u3) + c2 * (1 - 9 * u + 18 * u2 - 10 * u3) + p1 * (60 * u - 180 * u2 + 120 * u3) + c4 * (-24 * u + 84 * u2 - 60 * u3) + c5 * (3 * u - 12 * u2 + 10 * u3);
+  return [p, v / T, a / (T * T)];
+}
 const angDiff = (a, b) => { let d = (b - a) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; };
 const dist2 = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
 const dist3 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
@@ -22453,7 +22462,11 @@ const SELL_RATE = [1.0, 0.85, 0.7, 0.5];
 const PROTO = 26;
 // the ship's flights between orbit and the ground (seconds, metres)
 const FLY = {
-  landDur: 12, landH: 300, landRun: 190, // powered descent: from this high, this far back along the approach
+  // powered descent, flown on the belly jets: out of the cloud this high and this far back, braking down a steady
+  // glideslope (approach seconds) into a hover hoverH over the pad, then let down onto it (settle: time, height, its
+  // rate of sink), touching down at landDur
+  landDur: 26.5, landH: 300, landRun: 250, approach: 15, hoverH: 22,
+  settle: [[15, 22, 0], [17, 20.6, -1.1], [24.5, 1.0, -0.8], [26.5, 0, -0.35]],
   liftAt: 7, toDur: 15.7,                // takeoff: the engines fire up for liftAt seconds (time to run for it), then it
                                          // lifts; orbit at toDur
   grab: 1,                               // ...and for this long after it lifts, someone right under the hatch can still
@@ -22463,13 +22476,14 @@ const FLY = {
   doorAlt: 40,                           // the hatch can be open below this altitude, and shuts itself above it
 };
 // leaving orbit for the ground (seconds after the lever): the ship swings round to fly along its way down (from
-// turn0, taking longer the further it has to turn), the braking burn (from burn), the long slide down round the world
+// turn0, for swing seconds), the braking burn (from burn), the long slide down round the world
 // from drop, reaching the top of the air (hAir high, a share of the world's radius) at air and skimming on through it
 // to hEnd at white, the shutters coming down just before; the site is built and the descent over it begins at `site`.
 // On the way it goes trip round the world (radians), or as far as tripMax to come down into the morning (the sun
 // sunUp over the ground under it; starting deep on the night side, only just up)
-const ENTRY = { turn0: 0.4, burn: 6.5, drop: 7, air: 27, white: 35, site: 35.2, hAir: 0.07, hEnd: 0.02, trip: 1.3, tripMax: 1.75, sunUp: 0.65 };
+const ENTRY = { turn0: 0.6, swing: 6.5, burn: 9, drop: 9.6, air: 37, white: 46.5, site: 46.7, hAir: 0.07, hEnd: 0.02, trip: 1.3, tripMax: 1.75, sunUp: 0.65 };
 const _shQ = new THREE.Quaternion(), _rq2b = new THREE.Quaternion(), _lampP = new THREE.Vector3(), _fxA = new THREE.Vector3(), _fxD = new THREE.Vector3(), _fxV = new THREE.Vector3(), _rainV = new THREE.Vector3(), _rainP = new THREE.Vector3(), _boltA = new THREE.Vector3();
+const _leanQ = new THREE.Quaternion(), _zAx = new THREE.Vector3(0, 0, 1);
 const _holeM = new THREE.Matrix4(), _holeQ = new THREE.Quaternion(), _holeI = new THREE.Quaternion(), _holeC = new THREE.Vector3();
 const _orange = new THREE.Color(), _ahead = new THREE.Vector3(), _air = new THREE.Color(), _smokeCol = new THREE.Color(), _peekV = new THREE.Vector3(), _noGlow = new THREE.Color(0, 0, 0), _eyeAt = new THREE.Vector3();
 // a hyperjump to another world, through a wormhole: the drive winds up and the mouth opens ahead, the ship goes in
@@ -22487,6 +22501,9 @@ const G = {
   dir: { t: 20, light: 0, beat: 0 }, now: 0,
   marks: [], flight: null, fp: null, shipM: new THREE.Matrix4(), shipQ: new THREE.Quaternion(), shipMoved: false,
   simCam: new THREE.Object3D(),
+  // how far the ride is throwing your head about aboard (ship coordinates): where it's being pushed this frame, where
+  // it is, and how fast it's going there
+  leanT: new THREE.Vector3(), lean: new THREE.Vector3(), leanV: new THREE.Vector3(),
   // the ship's terminal: who's at it (one at a time), what they last ran and what came back, and what they're typing
   // (drawn on its screen for everyone to read over their shoulder)
   term: { pid: null, cmd: '', lines: [], typing: '', top: 0 },
@@ -22972,7 +22989,7 @@ const G = {
     // (joining on the way down: aboard, coming down with everyone)
     // (joining partway down: from the same height the host started from, and with the cues already gone by marked done,
     // so they don't all go off at once)
-    if (s.seq) { const t = s.seq.t, E = ENTRY; G.seq = { kind: 'land', t, site: s.seq.site, h0: s.seq.h0, rcs0: t > E.turn0, rcs1: t > E.turn0 + 2, roar: t > E.burn, boom: t > E.air, boomT: 1 }; G.ship.setEngines(1); }
+    if (s.seq) { const t = s.seq.t, E = ENTRY; G.seq = { kind: 'land', t, site: s.seq.site, h0: s.seq.h0, rcs0: t > E.turn0, rcs1: t > E.turn0 + E.swing - 1.1, ull: t > E.burn - 0.9, roar: t > E.burn, boom: t > E.air, boomT: 1 }; G.ship.setEngines(1); }
     // mid-flight: pick the flight up where it is, gear and ramp already where they should be
     if (s.flight) {
       G.flight = { kind: s.flight.kind, t: s.flight.t, aboard: s.flight.aboard ? new Set(s.flight.aboard) : null, down: s.flight.kind === 'land' && s.flight.t >= FLY.landDur, up: s.flight.kind === 'takeoff' && s.flight.t >= FLY.liftAt };
@@ -25097,24 +25114,57 @@ const G = {
   // ship's transform. Outside, the world stays put and watches it come and go.
   flightPose(f) {
     const t = f.t, w = (a, b) => Math.sin(t * a + b);
-    const P = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, lift: 0, main: 0, burst: 0, gear: 1, ramp: 1, shake: 0 };
+    const P = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, lift: 0, main: 0, burst: 0, retro: 0, gust: 0, fx: 0, fy: 0, fz: 0, gear: 1, ramp: 1, shake: 0 };
     if (f.kind === 'land') {
-      const D = FLY.landDur, u = clamp(t / D, 0, 1), e = 1 - u;
-      // a braking dive: straight in along its heading from where it broke out of the cloud, steep at first, flattening
-      // and slowing all the way down, settling onto the struts. No turns, no weaving.
-      P.y = FLY.landH * e * e * e;
-      P.x = -FLY.landRun * Math.pow(e, 2.3);
-      // nose down coming in, a flare as it brakes, level for touchdown
-      P.pitch = -0.07 * (1 - sstep(0, 0.3, u)) + 0.16 * sstep(0.3, 0.62, u) * (1 - sstep(0.72, 0.97, u));
-      const air = sstep(0, 6, P.y);
-      P.pitch += (w(1.7, 0) * 0.6 + w(3.3, 1) * 0.4) * 0.012 * air; P.roll += (w(1.3, 2) * 0.6 + w(2.9, 3) * 0.4) * 0.016 * air; P.y += w(0.9, 4) * 0.25 * air;
-      P.lift = t < D ? 0.4 + 0.6 * sstep(0.18, 0.5, u) : Math.max(0, 1 - (t - D) / 1.1) * 0.5;
-      P.main = t < D ? 0.85 * Math.pow(e, 1.4) : 0;
-      P.gear = P.y < 45 ? 1 : 0;
+      // Flown the way a heavy lander really comes down: on its belly jets, never faster than it can stop. Out of the
+      // cloud it's already on its glideslope, sinking steeply toward the pad and braking all the way, and it tips back
+      // into the braking (the jets under it shoving forward as well as up) by as much as it's braking; the retro
+      // nozzles on the nose take the rest. Over the pad it comes to a hover, holds a moment, and is let down onto it,
+      // sinking slower and slower, the jets swelling to cushion the last metre. Its attitude, the jets' throttle and
+      // what you feel through the deck all come from the path itself: the thrust it takes to fly it.
+      const D = FLY.landDur, A = FLY.approach, X0 = FLY.landRun, H = FLY.landH, Hh = FLY.hoverH;
+      const grav = 9.8 * (G.round && SITES[G.round.site] && SITES[G.round.site].lowG ? 0.3 : 1), airy = !(G.ext && G.ext.biome.airless);
+      let x = 0, vx = 0, ax = 0, y = 0, vy = 0, ay = 0;
+      if (t < A) {
+        // (along the slope, from going 40 m/s to standing still, with no jolt at either end; a little steeper early on)
+        const len = Math.hypot(X0, H - Hh), [q, qv, qa] = quintic(0, 40 / len, 0, 1, 0, 0, A, t), e = 1 - q, pw = 1.3;
+        x = -X0 * e; vx = X0 * qv; ax = X0 * qa;
+        const fe = Math.pow(e, pw), fd = -pw * Math.pow(e, pw - 1) * qv, fdd = pw * (pw - 1) * Math.pow(Math.max(e, 1e-4), pw - 2) * qv * qv - pw * Math.pow(e, pw - 1) * qa;
+        y = Hh + (H - Hh) * fe; vy = (H - Hh) * fd; ay = (H - Hh) * fdd;
+      } else if (t < D) {
+        const K = FLY.settle; let i = 0; while (i < K.length - 2 && t > K[i + 1][0]) i++;
+        const a = K[i], b = K[i + 1]; [y, vy, ay] = quintic(a[1], a[2], 0, b[1], b[2], 0, b[0] - a[0], t - a[0]);
+      }
+      // (a crosswind it's crabbing into, its nose turned a little off the line and the drift taken out as it slows)
+      const slow = t < A ? 1 - sstep(A - 5, A, t) : 0, wz = airy ? 1 : 0.2;
+      const z = wz * 2.2 * Math.sin(t * 0.31 + 0.6) * slow, az = -wz * 2.2 * 0.31 * 0.31 * Math.sin(t * 0.31 + 0.6) * slow;
+      // the thrust it takes: what it's accelerating by, plus holding itself up
+      const Tx = ax, Ty = ay + grav, tilt = clamp(Math.atan2(-Tx * 0.65, Math.max(Ty, 7)), -0.1, 0.3), Tup = Ty / Math.cos(tilt);
+      P.retro = t < D ? clamp(-(Tx + Ty * Math.tan(tilt)) / 2, 0, 1) : 0;
+      P.x = x; P.y = y; P.z = z;
+      P.pitch = tilt; P.yaw = -0.05 * wz * Math.sin(t * 0.31 + 0.2) * slow; P.roll = clamp(az * 0.05, -0.05, 0.05);
+      // (the air it's coming through: rougher the faster it goes, with now and then a gust that lifts or drops it and
+      // rolls it over, which the thrusters catch; in a hover it barely stirs. Out on an airless moon, nothing but the
+      // jets' own unsteadiness)
+      const air = sstep(0, 6, y), speed = Math.hypot(vx, vy), rough = air * (airy ? 0.35 + 0.65 * clamp(speed / 30, 0, 1) : 0.15);
+      const gust = Math.pow(Math.max(0, Math.sin(t * 0.53 + 1.3) * Math.sin(t * 1.37 + 0.4)), 3) * (t < D - 3 ? 1 : 0) * (airy ? 1 : 0.3);
+      P.gust = gust;
+      P.pitch += (w(1.1, 0) * 0.6 + w(2.3, 1) * 0.4) * 0.012 * rough;
+      P.roll += (w(0.9, 2) * 0.6 + w(2.1, 3) * 0.4) * 0.016 * rough + 0.035 * gust * Math.sin(t * 0.21 + 2);
+      P.y += (w(0.7, 4) * 0.25 + w(1.9, 5) * 0.08) * rough - 0.6 * gust * air;
+      // (the jets: throttled to the thrust it takes, with a ripple through them; the mains, which flew it down, idle
+      // and cool off)
+      P.lift = t < D ? clamp(0.2 + 0.62 * Tup / 11.5 + 0.03 * w(23, 1) + 0.1 * gust, 0.15, 1) : Math.max(0, 1 - (t - D) / 1.1) * 0.72;
+      P.main = t < D ? 0.12 * (1 - sstep(0, 4, t)) : 0;
+      P.gear = P.y < 60 ? 1 : 0;
       P.ramp = t > D + 0.6 ? 1 : 0;
+      // what you feel aboard (in the ship's own frame): the deck shoving up harder than gravity as it brakes its sink,
+      // and the braking throwing you toward the nose
+      P.fx = Tx * Math.cos(tilt) + Ty * Math.sin(tilt); P.fy = -Tx * Math.sin(tilt) + Ty * Math.cos(tilt) - grav; P.fz = az;
       // touchdown: the struts take the weight and the hull rocks once on them
-      if (t >= D) { const k = t - D; P.x = 0; P.z = 0; P.yaw = 0; P.roll = 0; P.y = -0.12 * Math.sin(k * 10) * Math.exp(-k * 5); P.pitch = 0.012 * Math.sin(k * 8) * Math.exp(-k * 4); }
-      P.shake = t < D ? 0.1 + 0.16 * P.lift : 0;
+      if (t >= D) { const k = t - D; P.x = 0; P.z = 0; P.yaw = 0; P.roll = 0; P.y = -0.12 * Math.sin(k * 10) * Math.exp(-k * 5); P.pitch = 0.012 * Math.sin(k * 8) * Math.exp(-k * 4); P.fx = P.fy = P.fz = 0; P.gust = 0; }
+      // (the frame buzzing with the jets, harder through the rough air and the braking)
+      P.shake = t < D ? 0.05 + 0.08 * P.lift + 0.1 * rough + 0.08 * P.retro : 0;
     } else {
       const L = FLY.liftAt, k = Math.max(0, t - L), B = FLY.burst;
       // Off the pad the way a freighter leaves a spaceport: it rises straight up off its struts on the belly jets,
@@ -25219,7 +25269,9 @@ const G = {
     if (f.kind === 'takeoff' && f.aboard && !f.leftDone && f.t >= FLY.liftAt + FLY.grab + 0.2) { f.leftDone = true; G.leftBehind(f); }
     const aboard = G.playerAboard(me);
     if (f.kind === 'land' && !f.down && f.t >= FLY.landDur) {
-      f.down = true; SFX.play('thud', new THREE.Vector3(-1, 0.2, 0), { vol: 1.1 }); if (me && me.alive) Player.addShake(aboard ? 0.9 : 0.35);
+      // (let down gently, it settles with a firm bump rather than a slam, and the jets spool down)
+      f.down = true; SFX.play('thud', new THREE.Vector3(-1, 0.2, 0), { vol: 0.9 }); if (me && me.alive) Player.addShake(aboard ? 0.45 : 0.3);
+      if (aboard) G.leanV.y -= 0.35;
       // (grit kicked up round each foot as the struts take the weight)
       if (G.ext) for (const [x, z] of [[-6.1, -4], [-6.1, 4], [2.9, -4], [2.9, 4]]) { const gy = G.ext.height(x, z); FX.grit(_fxA.set(x, gy + 0.05, z), { n: [6, 10], spread: 1.2, speed: [1.5, 4], floor: gy, color: [0.14, 0.13, 0.12] }); }
     }
@@ -25245,6 +25297,8 @@ const G = {
     if (f.kind === 'takeoff' && f.t > (f.dur || FLY.toDur) - 1.3) S.setShutters(true);
     if (f.kind === 'takeoff' && me && me.roof && !Player.climbing && !G.roofOpen()) { SFX.play('alarm', null, { vol: 0.5 }); Player.climb(false); }
     if (me && me.alive && aboard && dt > 0) Player.addShake(p.shake);
+    // what the ride does to you: thrown toward the nose as it brakes, sunk into the deck as it checks its sink
+    if (f.kind === 'land') G.leanT.set(-0.02 * p.fx, -0.011 * p.fy, -0.015 * p.fz);
     // the dust (spray, ash) the jets tear off the ground under the ship
     if (G.ext && dt > 0) {
       const gy = G.ext.height(p.x, p.z), alt = p.y - gy, B = G.ext.biome;
@@ -25260,6 +25314,18 @@ const G = {
       if (strength > 0.2 && Math.random() < strength * dt * 26) {
         const a = Math.random() * TAU, r = 2 + Math.random() * 6, at = _fxA.set(p.x + Math.cos(a) * r, gy + 0.05, p.z + Math.sin(a) * r);
         FX.grit(at, { n: [1, 3], dir: _fxD.set(Math.cos(a), 0.5, Math.sin(a)), spread: 0.45, speed: [4, 4 + 9 * strength], floor: gy, color: [base[0] * 0.4 * day, base[1] * 0.4 * day, base[2] * 0.4 * day] });
+      }
+      // coming down: the retro nozzles on the nose streaming out ahead as it brakes (a valve banging open as they
+      // light), and the thrusters on the shoulders catching each gust that rolls it, and nudging it steady in the hover
+      if (f.kind === 'land' && f.t < FLY.landDur) {
+        const lit = 0.15 + 0.7 * day;
+        if (p.retro > 0.06) { G.rcsPuff(true, p.retro, { lit }); if (!f.retroOn) { f.retroOn = true; SFX.play('hiss_valve', new THREE.Vector3(10.5, 0.9, 0), { vol: 0.8, ref: 3 }); } }
+        else if (p.retro < 0.02) f.retroOn = false;
+        let side = 0;
+        if (p.gust > 0.2 && !f.gustOn) { f.gustOn = true; side = Math.sin(f.t * 0.21 + 2) > 0 ? -1 : 1; Player.addShake(0.18); }
+        else if (p.gust < 0.08) f.gustOn = false;
+        if (!side && f.t > FLY.approach - 2 && f.t < FLY.landDur - 1.5 && (f.trimT = (f.trimT ?? 1) - dt) <= 0) { f.trimT = 1.4 + Math.random() * 1.8; side = Math.random() < 0.5 ? -1 : 1; }
+        if (side) { G.rcsPuff(false, 0.6, { lit, side }); SFX.play('hiss_valve', new THREE.Vector3(Math.random() < 0.5 ? 3.1 : -6.6, 1.6, side * 1.9), { vol: 0.55, ref: 3 }); }
       }
       if (p.main > 0.4 && sv.lengthSq() < 1e6) for (const e of S.exhausts) {
         if (Math.random() > dt * 36 * p.main) continue;
@@ -25280,22 +25346,36 @@ const G = {
     if (dt > 0) f.lastP = { x: p.x, y: p.y, z: p.z };
     if (f.kind === 'land' && f.t > FLY.landDur + 3.2) { G.flight = null; G.updateFlight(0); }
   },
+  // your body riding it out: a head on a neck, sprung, so a push throws it a little way and it swings back and
+  // settles, a beat behind the ship (the push comes from the flight and the way down from orbit, as G.leanT)
+  stepLean(dt) {
+    if (!(dt > 0)) return;
+    const L = G.lean, V = G.leanV, T = G.leanT, w = 6.5, z = 0.5, h = Math.min(dt, 1 / 30);
+    for (let k = 0; k < 3; k++) {
+      const a = w * w * (T.getComponent(k) - L.getComponent(k)) - 2 * z * w * V.getComponent(k);
+      V.setComponent(k, V.getComponent(k) + a * h); L.setComponent(k, clamp(L.getComponent(k) + V.getComponent(k) * h, -0.12, 0.12));
+    }
+    T.set(0, 0, 0);
+  },
   // carry the local view along when riding the ship (called after the player has been simulated)
   carryCamera() {
     const cam = R.camera, me = G.me();
     G.simCam.position.copy(cam.position); G.simCam.quaternion.copy(cam.quaternion); G.simCam.updateMatrixWorld(true);
-    G.camCarried = false;
-    if (!G.shipMoved || !me) return;
+    G.camCarried = false; G.camLeaned = false;
+    if (!me) return;
     // (a spectator's chase camera may sit just outside the hull behind whoever it follows)
-    const c = cam.position, ride = me.alive ? G.playerAboard(me) : c.x > -14 && c.x < 12 && Math.abs(c.z) < 7 && c.y > -1 && c.y < 8 && G.alivePlayers().some((p) => G.playerAboard(p));
-    if (!ride) return;
+    const c = cam.position, ride = G.shipMoved && (me.alive ? G.playerAboard(me) : c.x > -14 && c.x < 12 && Math.abs(c.z) < 7 && c.y > -1 && c.y < 8 && G.alivePlayers().some((p) => G.playerAboard(p)));
+    // (thrown about by the ride: the head shifted and nodding the way it's pushed, toward the nose as she brakes)
+    const L = G.lean, lean = me.alive && me.zone === 'out' && L.lengthSq() > 1e-7 && (ride || (!G.shipMoved && G.mode === 'landing'));
+    if (lean) { cam.position.add(L); cam.quaternion.premultiply(_leanQ.setFromAxisAngle(_zAx, -0.6 * L.x)); G.camLeaned = true; }
+    if (!ride) { if (lean) cam.updateMatrixWorld(true); return; }
     cam.position.applyMatrix4(G.shipM); cam.quaternion.premultiply(G.shipQ); cam.updateMatrixWorld(true);
     G.camCarried = true;
   },
   // put the view back in ship coordinates before the player is simulated again (death cam and spectating lerp from it)
   uncarryCamera() {
-    if (!G.camCarried) return;
-    R.camera.position.copy(G.simCam.position); R.camera.quaternion.copy(G.simCam.quaternion); G.camCarried = false;
+    if (!G.camCarried && !G.camLeaned) return;
+    R.camera.position.copy(G.simCam.position); R.camera.quaternion.copy(G.simCam.quaternion); G.camCarried = G.camLeaned = false;
   },
   // which world the view is in: your own; the dead see where they're watching; the send-off flies from one to the other
   zoneOf(me) { return G.sendoff ? G.sendoff.zone : Rover.driving ? Rover.zone : me.alive ? me.zone : (me.zoneView || me.zone); },
@@ -25376,7 +25456,7 @@ const G = {
     const S = G.ship;
     let level = 0, gale = 0, inside = true;
     if (G.fp) {
-      level = Math.max(G.fp.lift, G.fp.main);
+      level = Math.max(G.fp.lift, G.fp.main, 0.9 * (G.fp.retro || 0));
       if (G.camCarried) {
         inside = S.door.t < 0.4;
         if (S.door.t > 0.05 && S.airborne) gale = S.door.t * (0.35 + 0.65 * sstep(3, 40, G.fp.y));
@@ -25697,6 +25777,7 @@ const G = {
     G.updateFuses(dt); G.updateBlasts(dt);
     G.updateSeq(dt, G.frameDt);
     G.updateFlight(dt);
+    G.stepLean(dt);
     G.updateDelivery(dt);
     Pods.update(dt); G.lampSparks(dt); FX.update(dt);
     for (const c of G.corpses) if (c.rag) c.rag.step(dt);
@@ -25793,11 +25874,14 @@ const G = {
   // the hull's thrusters firing in space (on the shoulders and out on the nose): from each nozzle that fires, gas
   // white-hot for an instant at its mouth, then a pale plume thinning out fast (lit by the sun, if the ship's in it).
   // fwd: just the ones facing forward, held on (the braking burn, k how hard: a few bits a frame); otherwise a short
-  // burst from the others
-  rcsPuff(fwd, k = 1) {
-    const S = G.ship, lit = 0.1 + 0.55 * S.sunCore.material.opacity;
+  // burst from the others (o.aft: only those firing aft, to settle her before a burn; o.side: only one side's, -1 or
+  // 1, nudging her level; o.lit: how bright the daylight on the gas is, down in the air)
+  rcsPuff(fwd, k = 1, o = {}) {
+    const S = G.ship, lit = o.lit ?? 0.1 + 0.55 * S.sunCore.material.opacity;
     for (const r of S.rcs) {
       if (fwd !== r.d.x > 0.5) continue;
+      if (o.aft && r.d.x > -0.5) continue;
+      if (o.side && Math.sign(r.p.z) !== o.side) continue;
       const at = G.carry(_fxA.copy(r.p)), dir = _fxD.copy(r.d); if (G.shipMoved) dir.applyQuaternion(G.shipQ);
       // (the burn's jets: a hot core streaming out and a cone of gas spreading round it; the burst: a quick spray of
       // vapour that's gone in a moment. Those on the shoulders, out to the sides, stay fainter)
@@ -25806,8 +25890,10 @@ const G = {
         FX.emit({ at, dir, glow: true, n: 2, spread: 0.06, speed: [16, 26], grav: 0, drag: 1, life: [0.15, 0.35], size: [0.14, 0.26], grow: 2, streak: 0.05, color: [1.8, 1.45, 1.1], color1: [0.8, 0.35, 0.15], alpha: (0.5 + 0.5 * k) * side });
         FX.emit({ at, dir, n: 2, spread: 0.2, speed: [12, 22], grav: 0, drag: 0.5, life: [0.35, 0.7], size: [0.08, 0.14], grow: 6, color: [lit, lit * 1.02, lit * 1.05], alpha: 0.25 * k * side, fadeIn: 0.02 });
       } else {
-        FX.emit({ at, dir, glow: true, n: 3, spread: 0.15, speed: [10, 18], grav: 0, drag: 2, life: [0.04, 0.1], size: [0.1, 0.18], grow: 2, streak: 0.03, color: [1.6, 1.4, 1.2], color1: [0.7, 0.4, 0.2], alpha: side });
-        FX.emit({ at, dir, n: 14, spread: 0.35, speed: [8, 20], grav: 0, drag: 0.8, life: [0.18, 0.4], size: [0.06, 0.12], grow: 7, color: [lit, lit * 1.02, lit * 1.05], alpha: 0.3 * side, fadeIn: 0.02 });
+        // (in air the vapour is dragged to a stop and hangs a moment; in space it flies on)
+        const air = o.lit != null && !(G.ext && G.ext.biome.airless);
+        FX.emit({ at, dir, glow: true, n: 3, spread: 0.15, speed: [10, 18], grav: 0, drag: 2, life: [0.04, 0.1], size: [0.1, 0.18], grow: 2, streak: 0.03, color: [1.6, 1.4, 1.2], color1: [0.7, 0.4, 0.2], alpha: side * k });
+        FX.emit({ at, dir, n: Math.ceil(14 * k), spread: 0.35, speed: [8, 20], grav: 0, drag: air ? 4 : 0.8, life: air ? [0.4, 0.8] : [0.18, 0.4], size: [0.06, 0.12], grow: air ? 9 : 7, color: [lit, lit * 1.02, lit * 1.05], alpha: 0.3 * side * Math.min(1, k + 0.3), fadeIn: 0.02 });
       }
     }
   },
@@ -25823,8 +25909,14 @@ const G = {
     const u = clamp((t - E.drop) / T, 0, 1), u2 = u * u, u3 = u2 * u;
     return Math.exp((2 * u3 - 3 * u2 + 1) * L0 + (3 * u2 - 2 * u3) * L1 - (u3 - u2) * r * T);
   },
-  // the braking burn's push coming down out of orbit, t seconds after the lever (0..1): a long heavy shove
-  burnK(t) { return sstep(ENTRY.burn, ENTRY.burn + 0.8, t) * (1 - sstep(ENTRY.burn + 4.6, ENTRY.burn + 5.8, t)); },
+  // the braking burn's push coming down out of orbit, t seconds after the lever (0..1): the valves crack open on a
+  // stutter, the burn catches and builds to full over a second or so, holds a long heavy shove, and is throttled back
+  burnK(t) {
+    const B = ENTRY.burn, u = t - B;
+    if (u < 0) return 0;
+    const catchK = 0.25 * sstep(0, 0.12, u) * (1 - 0.6 * Math.max(0, Math.sin(u * 47)) * (1 - sstep(0.25, 0.5, u))) + 0.75 * sstep(0.5, 1.6, u);
+    return catchK * (1 - sstep(B + 6.2, B + 7.6, t));
+  },
   setCabinPower(k) { R.fx.cabin = k; G.ship.tubeMat.color.copy(G.ship.tubeBase).multiplyScalar(Math.max(0.04, k)); },
   updateSeq(dt, raw) {
     const s = G.seq; if (!s) return;
@@ -25841,21 +25933,24 @@ const G = {
         // braking burn; then the long slide down round the world, the ground streaming by faster and faster beneath,
         // the horizon flattening, until it skims into the top of the air (see the ship's orbit code)
         const ease = (a, b) => { const u = clamp((t - a) / (b - a), 0, 1); return u * u * u * (u * (u * 6 - 15) + 10); };
-        const g = S.glide || (S.glide = { t: 0, turn: 0, hr: null, phi: 0, A: null, dur: 4.4, h0: s.h0 || S.alt / S.R });
+        const g = S.glide || (S.glide = { t: 0, turn: 0, hr: null, phi: 0, A: null, dur: E.swing, h0: s.h0 || S.alt / S.R });
         g.t = t; g.turn = ease(E.turn0, E.turn0 + g.dur); g.hr = G.glideAlt(g.h0, t);
         // (the thrusters puff to start the swing and again to stop it, a pair at a time out on the nose)
         for (const [k, at] of [['rcs0', E.turn0], ['rcs1', E.turn0 + g.dur - 1.1]]) if (!s[k] && t > at) {
           s[k] = true; Player.addShake(0.12); G.rcsPuff(false);
           for (const z of [-0.8, 0.8]) SFX.play('hiss_valve', new THREE.Vector3(11.5, 0.9, z), { vol: 0.9, ref: 3, delay: z > 0 ? 0.06 : 0 });
         }
-        if (!s.roar && t > E.burn) { s.roar = true; SFX.play('engine', null, { dur: 5.8, vol: 1.3 }); }
+        // (before the burn the aft jets give her a short push to settle everything aboard back against the bulkheads,
+        // the way you'd settle a ship's fuel, and a valve thumps open somewhere under the deck)
+        if (!s.ull && t > E.burn - 0.9) { s.ull = true; G.rcsPuff(false, 0.7, { aft: true }); Player.addShake(0.08); SFX.play('hiss_valve', new THREE.Vector3(-6, 0.9, 0), { vol: 0.7, ref: 3 }); SFX.play('clunk', new THREE.Vector3(2, -0.4, 0), { vol: 0.5, pitch: 0.6 }); }
+        if (!s.roar && t > E.burn) { s.roar = true; SFX.play('engine', null, { dur: 7.8, vol: 1.3 }); }
         // (the braking burn: the thrusters facing forward fire and hold, a long heavy shove, jets streaming out ahead
         // past the windows)
         const burn = G.burnK(t);
         if (burn > 0.05) G.rcsPuff(true, burn);
         // (then the long fall, nothing but now and then a thruster puffing out on the hull, keeping her lined up, the
         // world filling more of the glass each time you look)
-        if (t > E.burn + 6.5 && t < E.air - 2) { s.trimT = (s.trimT ?? 1.5) - dt; if (s.trimT <= 0) { s.trimT = 3.5 + Math.random() * 4; G.rcsPuff(false); Player.addShake(0.05); SFX.play('hiss_valve', new THREE.Vector3(Math.random() < 0.5 ? 11.5 : -6, 0.9, Math.random() < 0.5 ? -0.8 : 0.8), { vol: 0.6, ref: 3 }); } }
+        if (t > E.burn + 8.5 && t < E.air - 2) { s.trimT = (s.trimT ?? 1.5) - dt; if (s.trimT <= 0) { s.trimT = 3.5 + Math.random() * 4; G.rcsPuff(false); Player.addShake(0.05); SFX.play('hiss_valve', new THREE.Vector3(Math.random() < 0.5 ? 11.5 : -6, 0.9, Math.random() < 0.5 ? -0.8 : 0.8), { vol: 0.6, ref: 3 }); } }
         // (the long fall reads as the speed it is, without going any faster: the view stretching a little as it gathers
         // pace, and a shiver through the frame building all the way down with the odd jolt)
         const fall = sstep(E.burn + 3, E.air, t);
@@ -25875,7 +25970,10 @@ const G = {
         // (a hum through the deck, the burn's shove, and a mounting rumble as the air thickens; with no air to burn
         // through, the braking burn that holds the ship up over the ground instead)
         const deep = sstep(E.air - 2, E.white - 1, t);
-        Player.addShake(0.03 + 0.1 * burn + 0.08 * fall + 0.55 * G.entryHeat + 0.08 * deep + (S.airless ? 0.2 * deep : 0));
+        Player.addShake(0.03 + 0.06 * burn + 0.08 * fall + 0.55 * G.entryHeat + 0.08 * deep + (S.airless ? 0.2 * deep : 0));
+        // (and you feel it in your body: thrown toward the nose as the burn takes hold, and again as the air grabs the
+        // hull; with no air, pressed down into the deck by the burn that holds her up over the ground)
+        G.leanT.set(0.075 * burn + 0.06 * G.entryHeat, S.airless ? -0.035 * deep : 0, 0);
         // (up in the dark the odd fleck of dust and ice catching the light goes flicking past)
         const dust = fall * (1 - G.entryHeat) * (1 - S.shut.t);
         for (let i = Math.round(dust * 2 * Math.min(4, dt * 60) + Math.random() * 0.5); i > 0; i--) {

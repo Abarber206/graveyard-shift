@@ -45,7 +45,8 @@ const Player = (() => {
   const DOOR_HOLD = 0.5; let holdT = 0, holdOn = null;
   let onGround = true, crouch = false, crouchT = 0, stamina = 1, exhausted = false, bob = 0, stepAcc = 0, shake = 0, roll = 0, prevWade = 0;
   const SWING = 0.6; // how long a shovel swing takes, back to the shoulder (the hit goes out 0.16 s in)
-  let swingT = 0, swungHard = false, swingCd = 0, scanCd = 0, useCd = 0, airT = 0, pantT = 0, fovKick = 0, keyed = false, eatT = 0, unwrapT = 0;
+  const USE = 0.6, THROW = 0.45; // ringing / sounding a noisy thing; drawing back and throwing (it leaves the hand 60% through)
+  let swingT = 0, swungHard = false, swingCd = 0, scanCd = 0, useCd = 0, airT = 0, pantT = 0, fovKick = 0, keyed = false, eatT = 0, unwrapT = 0, useT = 0, throwT = 0, sprayT = 0;
   let target = null;
   // a ship seat (index into G.ship.seats) while sitting in it, and how far into the sitting-down move the view is
   let seat = null, sitT = 0;
@@ -99,7 +100,9 @@ const Player = (() => {
   // light (or put out) the lamp in your hand: everyone sees it, and it stays lit if you set it down
   function toggleLamp(it) {
     const d = ITEMS[it.type];
-    if (!it.on && d.battery && it.battery <= 0) { HUD.toast('Battery dead'); return; }
+    if (!it.on && d.battery && it.battery <= 0) { HUD.toast(d.chem ? 'It has gone dark' : 'Battery dead'); return; }
+    // (a chem light, once snapped, can't be put out again)
+    if (d.chem) { if (it.on) return; SFX.play('branch_snap', null, { vol: 0.3, pitch: 2.2 }); it.on = true; G.request({ a: 'lamp', item: it.id, on: true }); return; }
     SFX.play(it.on ? 'click' : d.lamp.fire ? 'match' : 'click', null, { vol: 0.8 });
     it.on = !it.on; G.request({ a: 'lamp', item: it.id, on: it.on });
   }
@@ -190,6 +193,22 @@ const Player = (() => {
       vm.holder.rotation.set(0.25 * e + j, j * 1.5, -j);
       vm.holder.position.set(-0.08 * e, 0.06 * e + j * 0.3, 0.1 * e);
     }
+    // using something that makes a noise: the bell is rung hard side to side, the camera comes up to the eye for its flash,
+    // the extinguisher bucks in the hands as it sprays, and anything else (horn, toy, radio, phone, till, bear) is lifted and
+    // worked at with a little shake, so you can see it's you making that racket
+    if (useT > 0 && vm.type) {
+      const p = 1 - useT / USE, e = sstep(0, 0.18, p) * (1 - sstep(0.75, 1, p)), h = holdOf(vm.type);
+      if (vm.type === 'bell') { const j = Math.sin(p * 38) * e; pivot(h, 0.1 * e, 0, j * 0.5, j * 0.02, 0.04 * e, 0); }
+      else if (vm.type === 'camera') { const k = Math.exp(-Math.pow((p - 0.45) / 0.04, 2)); pivot(h, 0.05 * k, 0, 0, (0.02 - h.p[0]) * e, (-0.12 - h.p[1]) * e, (-0.34 - h.p[2]) * e + 0.02 * k); }
+      else if (vm.type === 'extinguisher') { const j = (Math.random() - 0.5) * 0.025 * e; pivot(h, 0.12 * e + j, j, j, j, 0.02 * e, 0.03 * e); }
+      else { const j = Math.sin(p * 30) * e; pivot(h, 0.15 * e + j * 0.06, j * 0.08, -j * 0.05, -0.03 * e, 0.04 * e + j * 0.008, 0.03 * e); }
+    }
+    // throwing a stun grenade or a lit charge: the arm draws back and up past the shoulder, then whips forward and lets go
+    // (the throw is sent at the top of the whip; after that the hand is empty)
+    if (throwT > 0 && vm.type) {
+      const p = 1 - throwT / THROW, b = sstep(0, 0.6, p), f = sstep(0.6, 1, p);
+      pivot(holdOf(vm.type), -0.7 * b + 1.1 * f, 0.15 * b, -0.2 * b, 0.04 * b - 0.06 * f, 0.1 * b - 0.04 * f, 0.15 * b - 0.3 * f);
+    }
     // a lit charge spits sparks from its fuse
     if (vm.item && vm.type === 'bomb') { const sp = vm.item.getObjectByName('spark'); if (sp) sp.scale.setScalar(0.6 + Math.random() * 0.9); }
     if (vm.item) {
@@ -206,6 +225,11 @@ const Player = (() => {
       if (h.gripL) { const L = vm.armL; L.rotation.set(h.grL[0], h.grL[1], h.grL[2]); _vmv.set(0, 0, -0.04).applyEuler(L.rotation); L.position.set(h.p[0] + h.gripL[0] - _vmv.x, h.p[1] + h.gripL[1] - _vmv.y, h.p[2] + h.gripL[2] - _vmv.z); }
       else { vm.armL.position.set(h.p[0] - 0.22, h.p[1] - 0.06, h.p[2] + 0.12); vm.armL.rotation.set(0.1, -0.25, 0); }
     }
+  }
+  // turn the held thing (and the hands on it) about its own middle, not about your eye, then shift it by (dx, dy, dz)
+  function pivot(h, rx, ry, rz, dx, dy, dz) {
+    vm.holder.rotation.set(rx, ry, rz); _vmp.set(h.p[0], h.p[1], h.p[2]);
+    vm.holder.position.set(h.p[0] + dx, h.p[1] + dy, h.p[2] + dz).sub(_vmp.applyEuler(vm.holder.rotation));
   }
   function eyeH() { return lerp(1.62, 1.05, crouchT); }
   function surface(me) {
@@ -506,24 +530,36 @@ const Player = (() => {
       for (const id of me.slots) {
         const it = id != null && G.items.get(id); if (!it) continue;
         const d = ITEMS[it.type];
-        if (d.battery && it.on) { it.battery = Math.max(0, it.battery - dt / (d.battery * cells)); if (it.battery <= 0) { it.on = false; SFX.play('click'); HUD.toast(d.name + ': battery dead'); if (d.lamp) G.request({ a: 'lamp', item: it.id, on: false }); } }
+        if (d.battery && it.on) { it.battery = Math.max(0, it.battery - dt / (d.battery * (d.chem ? 1 : cells))); if (it.battery <= 0) { it.on = false; if (!d.chem) SFX.play('click'); HUD.toast(d.chem ? d.name + ': gone dark' : d.name + ': battery dead'); if (d.lamp) G.request({ a: 'lamp', item: it.id, on: false }); } }
       }
       // ---------- use item ----------
-      swingT = Math.max(0, swingT - dt); swingCd -= dt; useCd -= dt; scanCd -= dt; eatT = Math.max(0, eatT - dt); unwrapT = Math.max(0, unwrapT - dt);
+      swingT = Math.max(0, swingT - dt); swingCd -= dt; useCd -= dt; scanCd -= dt; eatT = Math.max(0, eatT - dt); unwrapT = Math.max(0, unwrapT - dt); useT = Math.max(0, useT - dt); throwT = Math.max(0, throwT - dt); sprayT -= dt;
       me.radio = false;
       if (cur && !ui) {
         const d = ITEMS[cur.type];
         if (Input.lmbP) {
           if (d.light || d.screen || cur.type === 'tracker') { if (cur.battery > 0) { cur.on = !cur.on; SFX.play('click'); } else HUD.toast('Battery dead'); }
+          // a chem light: the first click snaps it alight; after that, a click tosses it underarm where you're looking
+          // (aboard the ship there's nowhere to throw it: set it down instead)
+          else if (d.chem) {
+            if (!cur.on) toggleLamp(cur);
+            else if (useCd <= 0 && !G.playerAboard(me)) {
+              useCd = 0.7; throwT = THROW; SFX.play('swing', null, { vol: 0.35, pitch: 1.4 });
+              const id = cur.id;
+              setTimeout(() => { const e = cam.getWorldPosition(new THREE.Vector3()), dir = cam.getWorldDirection(new THREE.Vector3()); G.request({ a: 'toss', item: id, o: [e.x, e.y, e.z], d: [dir.x, dir.y, dir.z] }); }, THROW * 600);
+            }
+          }
           else if (d.lamp) toggleLamp(cur);
           else if (cur.type === 'shovel' && swingCd <= 0) {
             swingCd = 0.85; swingT = SWING; swungHard = false; SFX.play('swing');
             const e = cam.getWorldPosition(new THREE.Vector3()), dir = cam.getWorldDirection(new THREE.Vector3());
             setTimeout(() => G.request({ a: 'swing', o: [e.x, e.y, e.z], d: [dir.x, dir.y, dir.z] }), 160);
           } else if ((cur.type === 'stun' || d.bomb) && useCd <= 0) {
-            useCd = 1; SFX.play(d.bomb ? 'swing' : 'pin');
-            const e = cam.getWorldPosition(new THREE.Vector3()), dir = cam.getWorldDirection(new THREE.Vector3());
-            G.request({ a: 'throw', item: cur.id, o: [e.x, e.y, e.z], d: [dir.x, dir.y, dir.z] });
+            // the pin comes out (or the fuse is already going), the arm draws back, and it leaves the hand on the whip forward;
+            // where it goes is wherever you're looking as it leaves
+            useCd = 1; throwT = THROW; SFX.play(d.bomb ? 'swing' : 'pin');
+            const id = cur.id;
+            setTimeout(() => { const e = cam.getWorldPosition(new THREE.Vector3()), dir = cam.getWorldDirection(new THREE.Vector3()); G.request({ a: 'throw', item: id, o: [e.x, e.y, e.z], d: [dir.x, dir.y, dir.z] }); }, THROW * 600);
           } else if (d.gift && useCd <= 0 && unwrapT <= 0) {
             // tear it open; whatever was inside ends up in your hand
             useCd = 1.4; unwrapT = 0.8; SFX.play('unwrap', null, { vol: 0.8 });
@@ -532,10 +568,25 @@ const Player = (() => {
             // up to the mouth first; it is gone once it has gone down
             useCd = 1.4; eatT = 1.1; SFX.play(FOOD[cur.type].sound, null, { vol: 0.8 });
             const id = cur.id; setTimeout(() => G.request({ a: 'eat', item: id }), 650);
-          } else if (d.noise && useCd <= 0) { useCd = 1.4; G.request({ a: 'noise', item: cur.id }); }
+          } else if (d.noise && useCd <= 0) {
+            useCd = 1.4; useT = USE;
+            const e = cam.getWorldPosition(new THREE.Vector3()), dir = cam.getWorldDirection(new THREE.Vector3());
+            G.request({ a: 'noise', item: cur.id, o: [e.x, e.y, e.z], d: [dir.x, dir.y, dir.z] });
+          }
           else if (cur.type === 'walkie' && G.players.size <= 1 && useCd <= 0) {
             useCd = 2.5; SFX.play('static', null, { dur: 0.4 });
             if (Math.random() < 0.3) setTimeout(() => SFX.play('radio_ghost', null, { vol: 0.8 }), 600);
+          }
+        }
+        // spray paint: hold the click and it puffs a few times a second where you're looking, if there's a surface in
+        // reach; an empty can just rattles
+        if (d.paint && Input.lmb && sprayT <= 0) {
+          sprayT = 0.11;
+          if (cur.battery <= 0) { if (Input.lmbP) SFX.play('click', null, { vol: 0.5, pitch: 1.6 }); }
+          else {
+            const e = cam.getWorldPosition(new THREE.Vector3()), dir = cam.getWorldDirection(new THREE.Vector3()), h = G.mode === 'site' && G.paintHit(e, dir, me.zone);
+            if (h) G.request({ a: 'paint', item: cur.id, x: h.p.x, y: h.p.y, z: h.p.z, n: [h.n.x, h.n.y, h.n.z] });
+            else if (Input.lmbP) SFX.play('paint', null, { vol: 0.3 });
           }
         }
         // (keying it up: the click of the talk button and the hiss of the channel opening; letting go, the click again)

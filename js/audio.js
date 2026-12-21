@@ -987,6 +987,8 @@ const SFX = (() => {
       smp(d, t + 1.0, take('pop', 3, () => struck({ modes: [1, 1.7, 2.5], f0: rnd(140, 180), T: 0.08, hf: 2, tc: 0.002, grit: 0.5 })), 0.25);
     },
     // a fire extinguisher's blast: a hard rush of gas through the horn, sputtering out
+    // a short burst from a spray can: the hiss through the nozzle and the paint spattering
+    paint(d, t) { nz(d, t, 0.15, 0.45, 'highpass', 3600, 5600, 0.6, 0.008); nz(d, t, 0.15, 0.12, 'bandpass', 1400, 900, 1.4, 0.01); },
     spray(d, t) { nz(d, t, 1.3, 0.55, 'highpass', 2200, 3800, 0.6, 0.03); nz(d, t, 1.3, 0.3, 'bandpass', 700, 400, 0.8, 0.03, brownBuf); nz(d, t + 1.2, 0.25, 0.25, 'highpass', 3000, null, 0.6, 0.01); },
     // a teddy bear's voice box: a weighted bellows sighing air past a tin reed, out through a little horn
     growler(d, t) { smp(d, t, take('growler', 3, () => voice(0.9, (u) => 210 * Math.pow(120 / 210, u) * (1 + 0.03 * Math.sin(TAU * 7 * u * 0.9)), { jit: 0.01, shim: 0.1, breath: 0.25, open: 0.0015, amp: (u) => Math.min(1, u * 10) * (1 - u * 0.6) * Math.min(1, (1 - u) * 12), mouth: [[(u) => 800 - 300 * u, 3, 1], [1650, 5, 0.4], [3000, 6, 0.15]] })), 1); },

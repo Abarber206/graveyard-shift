@@ -158,6 +158,8 @@ canvas#view { position: fixed; inset: 0; width: 100vw; height: 100vh; height: va
 #bars i { position: fixed; left: 0; right: 0; height: 0; background: #000; transition: height .9s ease; z-index: 5; }
 #bars i:first-child { top: 0; } #bars i:last-child { bottom: calc(100% - var(--app-h, 100%)); }
 #bars.on i { height: 11vh; }
+/* (dead and watching the others: your own hands, pockets and crosshair are gone, and nothing sits over the words) */
+#hud.spec #crosshair, #hud.spec #hold, #hud.spec #slots, #hud.spec #stamina, #hud.spec #weight, #hud.spec #prompt, #hud.spec #iteminfo, #hud.spec #tracker { display: none; }
 #hud.cine #crosshair, #hud.cine #hold, #hud.cine #slots, #hud.cine #stamina, #hud.cine #weight, #hud.cine #prompt, #hud.cine #iteminfo, #hud.cine #visor, #hud.cine #tracker { opacity: 0; transition: opacity .4s; }
 #voiceind { position: absolute; left: 30px; bottom: 110px; font-size: 18px; color: #b6ffb0; }
 /* driving the rover: you're looking down its camera (scanlines, the corners of the frame, its readout) */
@@ -322,7 +324,7 @@ body.touch #voiceind { bottom: auto; top: calc(60px + env(safe-area-inset-top));
   .slot { width: 52px; height: 52px; font-size: 12px; line-height: 11px; }
   .slot svg { width: 28px; height: 28px; } .slot .nm { font-size: 10px; bottom: 5px; } .slot .num { font-size: 11px; }
   #slots { bottom: 10px; gap: 6px; }
-  #stamina { bottom: 70px; } #iteminfo { bottom: 68px; font-size: 17px; } #weight { bottom: 0; font-size: 12px; }
+  #stamina { bottom: 70px; } #iteminfo { bottom: 68px; font-size: 17px; } /* (beside the pockets, on the empty side, not under them or over what you hold) */ #weight { bottom: 28px; left: calc(50% - 150px); transform: translateX(-100%); font-size: 12px; white-space: nowrap; }
   #prompt { font-size: 19px; top: calc(50% + 24px); } #prompt .key { line-height: 16px; }
   #noticetitle { font-size: 34px; letter-spacing: 4px; } #noticesub { font-size: 17px; }
   #toast { top: 46px; font-size: 18px; }
@@ -1678,6 +1680,8 @@ const SFX = (() => {
       smp(d, t + 1.0, take('pop', 3, () => struck({ modes: [1, 1.7, 2.5], f0: rnd(140, 180), T: 0.08, hf: 2, tc: 0.002, grit: 0.5 })), 0.25);
     },
     // a fire extinguisher's blast: a hard rush of gas through the horn, sputtering out
+    // a short burst from a spray can: the hiss through the nozzle and the paint spattering
+    paint(d, t) { nz(d, t, 0.15, 0.45, 'highpass', 3600, 5600, 0.6, 0.008); nz(d, t, 0.15, 0.12, 'bandpass', 1400, 900, 1.4, 0.01); },
     spray(d, t) { nz(d, t, 1.3, 0.55, 'highpass', 2200, 3800, 0.6, 0.03); nz(d, t, 1.3, 0.3, 'bandpass', 700, 400, 0.8, 0.03, brownBuf); nz(d, t + 1.2, 0.25, 0.25, 'highpass', 3000, null, 0.6, 0.01); },
     // a teddy bear's voice box: a weighted bellows sighing air past a tin reed, out through a little horn
     growler(d, t) { smp(d, t, take('growler', 3, () => voice(0.9, (u) => 210 * Math.pow(120 / 210, u) * (1 + 0.03 * Math.sin(TAU * 7 * u * 0.9)), { jit: 0.01, shim: 0.1, breath: 0.25, open: 0.0015, amp: (u) => Math.min(1, u * 10) * (1 - u * 0.6) * Math.min(1, (1 - u) * 12), mouth: [[(u) => 800 - 300 * u, 3, 1], [1650, 5, 0.4], [3000, 6, 0.15]] })), 1); },
@@ -3371,21 +3375,31 @@ const TEX = (() => {
       return (cache[k] = reliefOf(this.get(name), tiered.has(name) ? strength * reliefQ(name, this.get(name).userData.q) : strength));
     },
     // the resolution setting changed: redraw the surfaces drawn to it (a moment after the last change, so stepping
-    // through the settings doesn't redraw them at every one), and have everything showing them load them afresh
+    // through the settings doesn't redraw them at every one). A picture redrawn at another size can't go back into the
+    // graphics card's copy of the old one, which is fixed at the old size (a smaller one landed in its corner, and the
+    // flashlight threw a black square with a little beam in it, every wall a small copy of itself): each gets a fresh
+    // copy instead, by a new source, and everything showing it (the clones tiled differently too) is moved onto it
     retier(scene) {
       clearTimeout(retierT);
       retierT = setTimeout(() => {
-        const q = tierQ(), done = new Set();
+        const q = tierQ(), fresh = new Map();
+        const swap = (t, img) => fresh.set(t.source, new THREE.Source(img));
         for (const name of tiered) {
           const t = cache[name]; if (!t || t.userData.q === q) continue;
-          building = name; Q = q; let fresh; try { fresh = build[name](); } finally { building = null; }
-          t.image = fresh.image; t.userData.q = q; t.needsUpdate = true; done.add(t.source);
-          for (const k in cache) if (k.startsWith(name + '#N')) { const r = reliefOf(t, +k.slice(name.length + 2) * reliefQ(name, q)); cache[k].image = r.image; cache[k].needsUpdate = true; done.add(cache[k].source); }
+          building = name; Q = q; let f; try { f = build[name](); } finally { building = null; }
+          swap(t, f.image); t.userData.q = q;
+          for (const k in cache) if (k.startsWith(name + '#N')) swap(cache[k], reliefOf(f, +k.slice(name.length + 2) * reliefQ(name, q)).image);
         }
         // (and every picture drawn elsewhere to the tier: signs, labels, papers, item faces; dropped ones forgotten)
-        for (const ref of live) { const t = ref.deref(); if (!t) { live.delete(ref); continue; } if (t.userData.q === q) continue; t.image = t.userData.paint(q); t.userData.q = q; t.needsUpdate = true; done.add(t.source); }
-        // (copies tiled differently share the picture but load it on their own)
-        if (scene && done.size) scene.traverse((o) => { for (const m of [].concat(o.material || [])) for (const s of ['map', 'normalMap', 'bumpMap']) if (m[s] && done.has(m[s].source)) m[s].needsUpdate = true; });
+        const drawnNow = [];
+        for (const ref of live) { const t = ref.deref(); if (!t) { live.delete(ref); continue; } if (t.userData.q === q) continue; swap(t, t.userData.paint(q)); t.userData.q = q; drawnNow.push(t); }
+        if (!fresh.size) return;
+        const move = (t) => { const n = t && t.isTexture && fresh.get(t.source); if (!n) return; t.dispose(); t.source = n; t.needsUpdate = true; };
+        const onMat = (m) => { if (!m) return; for (const k in m) move(m[k]); if (m.uniforms) for (const k in m.uniforms) move(m.uniforms[k] && m.uniforms[k].value); };
+        for (const k in cache) move(cache[k]);
+        for (const t of drawnNow) move(t);
+        if (typeof MATS !== 'undefined') MATS.each(onMat);
+        if (scene) scene.traverse((o) => { for (const m of [].concat(o.material || [])) onMat(m); });
       }, 600);
     },
     sign,
@@ -3517,6 +3531,8 @@ const MATS = (() => {
   const AGE_TINT = [null, [0.72, 0.66, 0.56], [0.55, 0.52, 0.42], [0.45, 0.42, 0.34], [0.42, 0.39, 0.31], [0.39, 0.36, 0.29]];
   return {
     get(name) { if (!cache[name]) { if (!defs[name]) throw new Error('No material ' + name); cache[name] = defs[name](); } return cache[name]; },
+    // (every material made so far, for TEX.retier)
+    each(fn) { for (const c of [cache, repCache, agedCache]) for (const k in c) fn(c[k]); },
     wear,
     // every shared material (and its textures) made up front, while the game loads, not mid-landing
     warmAll() { for (const k in defs) this.get(k); },
@@ -3557,6 +3573,13 @@ const ITEMS = {
   // (the ship's own ground camera: it comes out with the ramp and is packed away again for flight; not for sale)
   shipcam: { name: 'Ship Camera', kind: 'tool', weight: 4, twoHanded: true, tall: 0.9, desc: "The ship's ground camera on its tripod. Set it down anywhere and it watches the way you face; its feed is on the ship's cams (the deeper in the facility, the weaker its signal)." },
   mappad: { name: 'Survey Pad', kind: 'tool', price: 55, weight: 1.2, battery: 360, screen: true, desc: 'A rugged tablet with the site survey on it: the floor you are on, from above, you in the middle. Hold it to read it, click to switch it on. With the Salvage Locator fitted it pins metal scrap close by.' },
+  // (a chem light: bend it and it snaps alight, a soft green that lasts a few minutes and can't be put out again; lit, a
+  // left click tosses it underarm, so you can see down a corridor before you walk it, or leave a trail back to the door)
+  chem: { name: 'Chem Light', kind: 'tool', price: 6, weight: 0.1, battery: 420, chem: true, lamp: { color: 0x8cff7c, power: 0.5, range: 7, y: 0.03 }, desc: 'Snap it and it glows green for about seven minutes. Toss it ahead to see what is there, or leave a trail home: each one carries a locator tag, so a lit one shows on the map aboard. One use.' },
+  // (a can of marking paint: hold the click and it sprays where you're looking, on a wall, a floor, a door; everyone sees
+  // it, and it stays all day. Each can is its own colour. The bar under it in your pockets is the paint left.)
+  wedge: { name: 'Door Wedge', kind: 'tool', price: 5, weight: 0.2, wedge: true, desc: 'A heavy rubber wedge. Set it down in a doorway (G) and the door stays as it is: open, so nothing knocks it shut behind you, or shut, so whatever is after you has to shove it loose first. Pick it up to free the door.' },
+  spray: { name: 'Spray Paint', kind: 'tool', price: 14, weight: 0.5, battery: 1, paint: true, desc: 'High-visibility marking paint. Hold the click to spray where you are looking: arrows, crosses, the way out. Each can is its own colour.' },
   // ---- snacks & drinks (left click to have it) ----
   cola: { name: 'Kick Cola', kind: 'food', price: 10, weight: 0.4, desc: 'Warm, flat, mostly sugar. Your legs keep going a while longer.' },
   ration: { name: 'Ration Bar', kind: 'food', price: 8, weight: 0.3, desc: 'Company issue. Tastes like the box it came in. Patches you up a little.' },
@@ -3590,7 +3613,7 @@ const ITEMS = {
   trophy: { name: 'Silver Trophy', kind: 'scrap', value: [42, 96], weight: 3 },
   globe: { name: 'Desk Globe', kind: 'scrap', value: [32, 74], weight: 4 },
   skull: { name: 'Ram Skull', kind: 'scrap', value: [22, 58], weight: 1.5 },
-  extinguisher: { name: 'Fire Extinguisher', kind: 'scrap', value: [12, 30], weight: 7, noise: 'spray', noiseR: 18 },
+  extinguisher: { name: 'Fire Extinguisher', kind: 'scrap', value: [12, 30], weight: 7, noise: 'spray', noiseR: 18, blast: 6 },
   toolbox: { name: 'Toolbox', kind: 'scrap', value: [24, 54], weight: 8 },
   meter: { name: 'Test Meter', kind: 'scrap', value: [26, 60], weight: 3 },
   vase: { name: 'Painted Vase', kind: 'scrap', value: [48, 120], weight: 4 },
@@ -3613,14 +3636,14 @@ const ITEM_MAT = {
   bell: 'tin', candelabra: 'tin', watch: 'tin', horn: 'tin', kettle: 'tin', trophy: 'tin', lantern: 'tin', toy: 'tin', flashlight: 'tin', proflash: 'tin', stun: 'tin', cola: 'tin', nightshift: 'tin', mystery: 'tin', camera: 'tin', lamp: 'tin',
   flask: 'glass', jar: 'glass', bottle: 'glass', vase: 'porcelain', mask: 'porcelain', doll: 'porcelain',
   painting: 'wood', radio: 'wood', globe: 'wood', skull: 'bone',
-  phone: 'plastic', walkie: 'plastic', tracker: 'plastic', mappad: 'plastic', battery: 'plastic', meter: 'plastic', circuit: 'plastic',
+  phone: 'plastic', walkie: 'plastic', chem: 'plastic', spray: 'tin', wedge: 'soft', tracker: 'plastic', mappad: 'plastic', battery: 'plastic', meter: 'plastic', circuit: 'plastic',
   teddy: 'soft', gift: 'soft', cash: 'soft', ration: 'soft', bomb: 'soft',
 };
 // flashlight beam intensity per unit of light power (yours and your crewmates')
 const FLASH_K = 75;
 // what the Company actually pays out per listed value (store prices are unaffected)
 const SCRAP_SCALE = 0.55;
-const SHOP_TOOLS = ['flashlight', 'proflash', 'shovel', 'walkie', 'stun', 'tracker', 'mappad', 'cola', 'ration', 'nightshift'];
+const SHOP_TOOLS = ['flashlight', 'proflash', 'shovel', 'walkie', 'stun', 'chem', 'spray', 'wedge', 'tracker', 'mappad', 'cola', 'ration', 'nightshift'];
 // What eating or drinking does. Timed perks run on your own body (stamina, legs, eyes); healing goes through the host.
 //   drain: stamina use x, regen: stamina recovery x, speed: x, light: exposure x, sway: queasy camera sway
 const PERKS = {
@@ -3826,6 +3849,34 @@ const ItemMeshes = (() => {
       add(g, cyl(0.0042, 0.0085, 0.085, 8), rub, -0.017, 0.192, 0.004); add(g, sph(0.006, 6), rub, -0.017, 0.236, 0.004);
       add(g, box(0.03, 0.06, 0.006), rub, 0, 0.09, 0.021);
       add(g, box(0.005, 0.004, 0.003), m.eyeRed(), 0.022, 0.141, -0.0182);
+    },
+    // a can of marking paint: the tin in its colour, a printed band, the shoulder and the nozzle, and the cap's colour
+    // to match (seed: the can's id, which picks its colour)
+    spray(g, seed) {
+      const col = sprayCol(seed), paint = M('spray' + col, { color: col, roughness: 0.4, metalness: 0.3 }, PAINT);
+      add(g, cyl(0.033, 0.033, 0.17, 18), paint, 0, 0.085, 0);
+      add(g, cyl(0.0335, 0.0335, 0.06, 18), M('sprayBand', { color: 0xe8e2d0, roughness: 0.6 }), 0, 0.09, 0);
+      add(g, cyl(0.016, 0.033, 0.025, 18), m.steel(), 0, 0.182, 0);
+      add(g, cyl(0.009, 0.009, 0.014, 10), M('rubber', { color: 0x151515, roughness: 0.9 }), 0, 0.2, 0);
+      add(g, cyl(0.002, 0.002, 0.006, 6), m.dsteel(), 0, 0.205, 0.008, Math.PI / 2, 0, 0);
+    },
+    // a door wedge: a slab of dark orange rubber, ridged on the slope so a boot can kick it home
+    wedge(g) {
+      const sh = new THREE.Shape(); sh.moveTo(-0.07, 0); sh.lineTo(0.07, 0); sh.lineTo(0.07, 0.035); sh.closePath();
+      const geo = new THREE.ExtrudeGeometry(sh, { depth: 0.05, bevelEnabled: false }); geo.translate(0, 0, -0.025);
+      const rub = M('wedgeRubber', { color: 0x9a3c12, roughness: 0.85 });
+      add(g, geo, rub);
+      for (let k = 0; k < 4; k++) add(g, box(0.004, 0.003, 0.05), M('rubber', { color: 0x151515, roughness: 0.9 }), -0.03 + k * 0.025, 0.0075 + (k * 0.025 + 0.04) * 0.25, 0, 0, 0, Math.atan2(0.035, 0.14));
+    },
+    // a chem light: a frosted plastic tube with the glow in it, black caps on both ends and a ring to hang it by; it lies
+    // on its side where it's dropped
+    chem(g) {
+      const tube = new THREE.MeshStandardMaterial({ color: 0x3a6a3a, emissive: 0x74ff70, emissiveIntensity: 0, roughness: 0.35, transparent: true, opacity: 0.9 });
+      const cap = M('rubber', { color: 0x151515, roughness: 0.9 });
+      add(g, cyl(0.009, 0.009, 0.13, 10), tube, 0, 0.011, 0, 0, 0, Math.PI / 2).castShadow = false;
+      for (const x of [-0.068, 0.068]) add(g, cyl(0.0105, 0.0105, 0.012, 10), cap, x, 0.011, 0, 0, 0, Math.PI / 2);
+      add(g, new THREE.TorusGeometry(0.008, 0.0018, 5, 10), cap, 0.082, 0.011, 0);
+      g.userData.glow = [{ m: tube, k: 1.5 }];
     },
     stun(g) { add(g, cyl(0.035, 0.035, 0.12), m.green(), 0, 0.06, 0); add(g, cyl(0.02, 0.02, 0.03), m.dsteel(), 0, 0.135, 0); add(g, new THREE.TorusGeometry(0.02, 0.004, 6, 12), m.steel(), 0.03, 0.14, 0, 0, 0, Math.PI / 2); },
     // a handheld motion tracker: an olive shell with a round radar face in a rubber bezel, two buttons, a stub
@@ -4375,8 +4426,10 @@ const ItemMeshes = (() => {
     },
   };
 })();
-// what a piece looks like can depend on the piece: only paintings, so far
-const itemLook = (type, id) => (type === 'painting' ? type + ':' + ((id | 0) % PAINTINGS) : type);
+// what a piece looks like can depend on the piece: which painting it is, a spray can's colour
+const itemLook = (type, id) => (type === 'painting' ? type + ':' + ((id | 0) % PAINTINGS) : type === 'spray' ? type + ':' + ((id | 0) % SPRAY_COLS.length) : type);
+// spray paint comes in four colours, a can's own picked by its id: safety orange, chrome yellow, cyan, hot pink
+const SPRAY_COLS = [0xff5a10, 0xffcc14, 0x22d0ff, 0xff2e9a], sprayCol = (id) => SPRAY_COLS[(id | 0) % SPRAY_COLS.length];
 
 // The paintings left on the walls. Six you'd rather not have looked at, three that are almost a relief.
 const PAINTINGS = 9;
@@ -4518,6 +4571,11 @@ const HOLD = {
   shovel: { p: [0.529, -0.08, -0.797], r: holdDir([0.42, 0.62, -0.66], [0.752, 0.249, -1.148]), grip: [-0.189, -0.28, 0.297], gr: [0.85, 0.3, 0] },
   walkie: { p: [0.22, -0.28, -0.42], r: [0.2, 0, 0] },
   stun: { p: [0.24, -0.28, -0.45], r: [0, 0, 0] },
+  // (held upright in the fist, the glow showing over your knuckles)
+  wedge: { p: [0.2, -0.25, -0.45], r: [0.3, 0.4, 0], fist: true },
+  chem: { p: [0.2, -0.24, -0.45], r: [0, 0.3, 1.35], fist: true },
+  // (held out ahead of you, nozzle forward, the way you'd aim it)
+  spray: { p: [0.2, -0.27, -0.5], r: [-0.25, 0, 0], fist: true },
   tracker: { p: [0.0, -0.26, -0.42], r: [0.6, 0, 0] },
   mappad: { p: [0.0, -0.085, -0.33], r: [1.15, 0, 0] },
   shipcam: { p: [0.34, -1.5, -0.66], r: [0.08, 0.55, 0.14] },
@@ -4527,7 +4585,8 @@ const HOLD = {
   engine: { p: [0, -0.82, -0.85], r: [0.15, 0, 0] },
   register: { p: [0, -0.74, -0.8], r: [0.15, 0, 0] },
   jar: { p: [0, -0.8, -0.8], r: [0, 0, 0] },
-  core: { p: [0, -1.1, -0.85], r: [0, 0, 0] },
+  // (hugged low in front of you, its lid and the top of its glow just showing over the pockets)
+  core: { p: [0, -1.0, -0.86], r: [0.05, 0, 0] },
   goldbar: { p: [0.22, -0.3, -0.5], r: [0, 0.3, 0] },
   typewriter: { p: [0.16, -0.4, -0.6], r: [0.1, -0.2, 0] },
   radio: { p: [0.18, -0.42, -0.6], r: [0.05, -0.25, 0] },
@@ -4538,6 +4597,17 @@ const HOLD = {
   extinguisher: { p: [0.24, -0.5, -0.55], r: [0, 0, 0] },
   lantern: { p: [0.2, -0.33, -0.5], r: [0.15, 0, 0] },
   candelabra: { p: [0.22, -0.5, -0.6], r: [0, 0, 0] },
+  // small flat things are tipped up to the eye to be looked at (held flat at the default they showed only an edge, or
+  // slid out of view under the bottom of the screen): the watch's face, the board's chips, the top note of the wad
+  watch: { p: [0.15, -0.19, -0.4], r: [1.05, 0.2, 0] },
+  circuit: { p: [0.17, -0.23, -0.48], r: [1.0, 0.25, 0] },
+  cash: { p: [0.17, -0.22, -0.45], r: [0.85, 0.3, 0] },
+  mask: { p: [0.2, -0.24, -0.56], r: [1.0, 0.3, 0] },
+  gear: { p: [0.24, -0.3, -0.6], r: [0.9, 0.2, 0] },
+  bolt: { p: [0.22, -0.27, -0.52], r: [0.2, 0.5, 0] },
+  // (and the faces turned round to look back at you, not away up the corridor)
+  doll: { p: [0.21, -0.25, -0.55], r: [0.05, 1.9, 0] },
+  skull: { p: [0.2, -0.25, -0.5], r: [0.15, 2.7, 0] },
   // snacks are held in a fist closed round the lower part (grip: where the fist sits, from the item's origin; gr: how
   // the forearm comes in, from below and to the right so it never hides what's in the hand)
   cola: { p: [0.17, -0.2, -0.5], r: [0.12, 0.6, 0], grip: [0.01, 0.03, 0.008], gr: [1.0, 0.5, 0], fist: true },
@@ -10217,6 +10287,15 @@ const ROOF = { x0: -6.0, x1: -0.6, z0: -0.6, z1: 3.9, y: 5.15, hx: -1.85, hz: 3.
 // hard it bends light passing by close (bend) and further off (mass), and its throat's radius out in the backdrop,
 // where it opens about 420 ahead
 const HOLE = { L: 1.2, Lin: 5, bend: 0.6, mass: 0.15, a: 100, D: 420 };
+// how big the world we're bound for is shown through the far mouth (its angular radius, in radians: see farShot)
+const FAR_R = 0.2;
+// (a uniform's value kept, and put back in place where it's a vector, a colour or a list of them)
+const cloneU = (v) => (Array.isArray(v) ? v.map(cloneU) : v && !v.isTexture && v.clone ? v.clone() : v);
+const restoreU = (cur, v) => {
+  if (Array.isArray(cur)) { cur.forEach((c, i) => c.copy(v[i])); return cur; }
+  if (cur && !cur.isTexture && cur.copy && v && !v.isTexture) { cur.copy(v); return cur; }
+  return v;
+};
 const DELIVERY = { close: 0.3, appear: 0.8, open: 9.6, arrive: 12.2, inside: 13.0, drop: 13.5, spawn: 13.5, leave: 14.2, out: 15.0, gone: 16.6, shut: 16.0, sealed: 17.6, end: 18.0 };
 
 const Ship = (() => {
@@ -10225,9 +10304,10 @@ const Ship = (() => {
   const halfAt = (x) => CK.w0 - (x - CK.x0) * ((CK.w0 - CK.w1) / (CK.x1 - CK.x0));
   const _dh = new THREE.Vector3(), _washInv = new THREE.Matrix4(), _washP = new THREE.Vector3(), _smN = new THREE.Vector3(), _smB = new THREE.Vector3(), _smJ = new THREE.Vector3(), _smD = new THREE.Vector3(), _occ = new THREE.Vector3(), _lf = new THREE.Vector3(), _lu = new THREE.Vector3(), _lc = new THREE.Vector3(), _camP = new THREE.Vector3(0, 1.6, 0), _pq = new THREE.Quaternion();
   // turning the ship round in space (see orbit): the turn, the full turn; dropping out of a jump the world ends up dead
-  // ahead, and coming down out of orbit the ship lines itself up with its orbit (the two frames it matches, and the
-  // world's turning under it as it goes round)
-  const _eye = new THREE.Vector3(), _tq = new THREE.Quaternion(), _tqFull = new THREE.Quaternion(), _tqI = new THREE.Quaternion(), _Dw = new THREE.Vector3(), _ahead = new THREE.Vector3(1, -0.03, 0).normalize();
+  // ahead (a touch to the right, so the windshield's middle post doesn't hide it while it's small), and coming down
+  // out of orbit the ship lines itself up with its orbit (the two frames it matches, and the world's turning under it
+  // as it goes round)
+  const _eye = new THREE.Vector3(), _tq = new THREE.Quaternion(), _tqFull = new THREE.Quaternion(), _tqI = new THREE.Quaternion(), _Dw = new THREE.Vector3(), _ahead = new THREE.Vector3(1, -0.03, 0.09).normalize();
   const _gA = new THREE.Matrix4(), _gB = new THREE.Matrix4(), _g1 = new THREE.Vector3(), _g2 = new THREE.Vector3(), _g3 = new THREE.Vector3(), _gF = new THREE.Vector3(), _gTr = new THREE.Quaternion();
   const _gS = new THREE.Vector3(), _gN = new THREE.Vector3(), _gM = new THREE.Vector3(), _gX = new THREE.Vector3(), _gV = new THREE.Vector3();
   const _rw = new THREE.Vector3(), _rv = new THREE.Vector3(), _rq = new THREE.Quaternion();
@@ -11428,7 +11508,7 @@ const Ship = (() => {
         for (const kx of [0.3, 0.38]) { const k = mm(new THREE.CylinderGeometry(0.018, 0.018, 0.02, 12), MATS.get('darkmetal'), kx, -0.345, 0.045); k.rotation.x = Math.PI / 2; }
         mm(new THREE.BoxGeometry(0.014, 0.014, 0.01), this.cm.glowGreen, 0.43, -0.345, 0.04);
         { const pl = mm(new THREE.PlaneGeometry(0.2, 0.045), new THREE.MeshStandardMaterial({ map: TEX.sign('MERCY  T-400', { w: 256, h: 56, size: 30, bg: '#2a2824', fg: '#c9b88a', border: false }), roughness: 0.6 }), -0.32, -0.345, 0.038); pl.castShadow = false; }
-        this.termCanvas = TEX.canvas(256, 160);
+        this.termCanvas = TEX.canvas(512, 320);
         this.termTex = new THREE.CanvasTexture(this.termCanvas[0]); this.termTex.colorSpace = THREE.SRGBColorSpace;
         { const scr = mm(new THREE.PlaneGeometry(0.88, 0.55), new THREE.MeshBasicMaterial({ map: this.termTex }), 0, -0.005, 0.012); scr.castShadow = false; }
         this.pb('darkmetal', 0.1, 0.16, 0.1, 2.65, top + 0.08, -3.7); this.pb('darkmetal', 0.38, 0.025, 0.3, 2.65, top + 0.0125, -3.7);
@@ -11784,39 +11864,49 @@ const Ship = (() => {
       blanket(-1, -7.05, 3.5, [-2.2, -5.0]);
       blanket(1, -7.05, AIRLOCK.x0, [-5.8]);
       blanket(1, AIRLOCK.x1, 3.5, [2.5]);
-      // cobwebs up in the corners, under the pipes where no broom reaches: grey with dust, catching the light (the bay's
-      // back corners and the bulkhead's, and up in the airlock)
+      // cobwebs up in the corners, under the pipes where no broom reaches (the bay's back corners and the bulkhead's, and
+      // by the airlock): real threads, each strung between the two walls with its hub pulled out of the corner, so the
+      // web is a shallow sagging funnel and not a picture of one; a ragged spiral, a few broken strands hanging off it.
+      // They're kept between the wall and the pipe that runs along it
       {
-        const tex = TEX.drawn(256, 256, (g) => { const r = new RNG(4127), hx = 124, hy = 96;
-        g.strokeStyle = 'rgba(240,236,228,0.85)'; g.lineWidth = 1.2; g.lineCap = 'round';
-        // (the spokes out to the walls and the top; the bottom edge hangs free, a looser frame thread across it)
-        const sp = [];
-        for (let i = 0; i < 13; i++) { const a = -Math.PI + (i + r.range(-0.3, 0.3)) * (TAU / 13), dx = Math.cos(a), dy = Math.sin(a), k = Math.min(dx ? (dx > 0 ? 254 - hx : hx - 2) / Math.abs(dx) : 1e9, dy ? (dy > 0 ? (226 - hy) * 0.8 : hy - 2) / Math.abs(dy) : 1e9); sp.push([a, k]); }
-        for (const [a, k] of sp) { g.beginPath(); g.moveTo(hx, hy); g.lineTo(hx + Math.cos(a) * k, hy + Math.sin(a) * k); g.stroke(); }
-        // (the spiral, each turn sagging in a little between the spokes, and broken here and there)
-        for (let rr = 7; rr < 150; rr += r.range(6.5, 9.5)) for (let i = 0; i < sp.length; i++) {
-          const [a0, k0] = sp[i], [a1, k1] = sp[(i + 1) % sp.length]; if (rr > Math.min(k0, k1) - 3 || r.chance(0.12)) continue;
-          const am = (a0 + a1 + (a1 < a0 ? TAU : 0)) / 2;
-          g.beginPath(); g.moveTo(hx + Math.cos(a0) * rr, hy + Math.sin(a0) * rr); g.quadraticCurveTo(hx + Math.cos(am) * rr * 0.9, hy + Math.sin(am) * rr * 0.9, hx + Math.cos(a1) * rr, hy + Math.sin(a1) * rr); g.stroke();
-        }
-        // (loose strands hanging off it, and dust caught along the threads)
-        g.strokeStyle = 'rgba(236,232,224,0.45)';
-        for (let i = 0; i < 6; i++) { const x = r.range(40, 216), y = r.range(120, 190), l = r.range(18, 50); g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + r.range(-8, 8), y + l * 0.6, x + r.range(-4, 4), y + l); g.stroke(); }
-        g.fillStyle = 'rgba(220,214,204,0.55)';
-        for (let i = 0; i < 160; i++) { const [a, k] = sp[r.int(0, sp.length - 1)], d = r.range(4, k); g.fillRect(hx + Math.cos(a) * d - 0.8, hy + Math.sin(a) * d - 0.8, r.range(1, 2.4), r.range(1, 2.4)); }
-        });
-        const wm = new THREE.MeshStandardMaterial({ map: tex, color: 0xd6d1c8, roughness: 1, transparent: true, depthWrite: false, side: THREE.DoubleSide });
-        // (a sheet across the corner from (ax, az) on one wall to (bx, bz) on the other, y0 up to y1)
-        const web = (ax, az, bx, bz, y0, y1, flip) => {
-          const a = new THREE.Vector3(ax, 0, az), b = new THREE.Vector3(bx, 0, bz), e1 = b.clone().sub(a), w = e1.length(); e1.divideScalar(w);
-          const e2 = new THREE.Vector3(0, 1, 0), e3 = new THREE.Vector3().crossVectors(e1, e2), geo = new THREE.PlaneGeometry(w, y1 - y0);
-          if (flip) { const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i)); }
-          const m = new THREE.Mesh(geo, wm); m.matrixAutoUpdate = false; m.matrix.makeBasis(e1, e2, e3).setPosition(a.add(b).multiplyScalar(0.5).setY((y0 + y1) / 2));
-          m.castShadow = false; m.renderOrder = 2; this.group.add(m);
+        const pts = [], r = new RNG(4127);
+        const seg = (a, b) => pts.push(a.x, a.y, a.z, b.x, b.y, b.z);
+        // (sagging a little: a thread drawn as a few pieces, its middle let down by droop)
+        const thread = (a, b, droop, n = 3) => { let p = a; for (let i = 1; i <= n; i++) { const t = i / n, q = a.clone().lerp(b, t); q.y -= droop * 4 * t * (1 - t); seg(p, q); p = q; } };
+        // (cx, cz) the corner; ua / ub the ways along its two walls, la / lb how far it reaches along each; y0 up to y1
+        const web = (cx, cz, ua, ub, la, lb, y0, y1) => {
+          const C = (s, t, y) => V(cx + ua.x * s + ub.x * t, y, cz + ua.z * s + ub.z * t), h = y1 - y0;
+          // (where it's fixed: down the edge of each wall, along the top, and the corner itself)
+          const anch = [];
+          for (let i = 0; i <= 4; i++) anch.push(C(la * r.range(0.9, 1), 0, y0 + h * (0.25 + 0.75 * i / 4)));
+          anch.push(C(la * 0.5, 0, y1), C(0, 0, y1), C(0, lb * 0.5, y1));
+          for (let i = 4; i >= 0; i--) anch.push(C(0, lb * r.range(0.9, 1), y0 + h * (0.25 + 0.75 * i / 4)));
+          const hub = C(la * 0.42, lb * 0.42, y0 + h * 0.62);
+          // (the frame along each wall and the free edge hanging between their feet)
+          for (let i = 0; i < anch.length - 1; i++) seg(anch[i], anch[i + 1]);
+          thread(anch[anch.length - 1], anch[0], h * 0.18, 6);
+          // (spokes out to the frame, the bottom ones to the free edge)
+          const spokes = anch.slice(), e0 = anch[anch.length - 1], e1 = anch[0];
+          for (const t of [0.3, 0.55, 0.8]) { const q = e0.clone().lerp(e1, t); q.y -= h * 0.18 * 4 * t * (1 - t); spokes.push(q); }
+          spokes.sort((a, b) => Math.atan2(a.y - hub.y, (a.x - hub.x) * ua.x + (a.z - hub.z) * ua.z - (a.x - hub.x) * ub.x - (a.z - hub.z) * ub.z) - Math.atan2(b.y - hub.y, (b.x - hub.x) * ua.x + (b.z - hub.z) * ua.z - (b.x - hub.x) * ub.x - (b.z - hub.z) * ub.z));
+          for (const s of spokes) seg(hub, s);
+          // (the spiral: round and round, each turn sagging between spokes, broken here and there)
+          for (let k = r.range(0.1, 0.16); k < 0.95; k += r.range(0.07, 0.11)) for (let i = 0; i < spokes.length; i++) {
+            if (r.chance(0.2)) continue;
+            const a = hub.clone().lerp(spokes[i], k + r.range(-0.025, 0.025)), b = hub.clone().lerp(spokes[(i + 1) % spokes.length], k + r.range(-0.025, 0.025));
+            if (a.distanceTo(b) > 0.25) continue;
+            thread(a, b, 0.012 * k, 2);
+          }
+          // (broken strands hanging off it, dust-heavy)
+          for (let i = 0; i < 4; i++) { const t = r.range(0.15, 0.85), a = e0.clone().lerp(e1, t); a.y -= h * 0.18 * 4 * t * (1 - t); const l = r.range(0.08, 0.3); thread(a, a.clone().add(V(r.range(-0.03, 0.03), -l, r.range(-0.03, 0.03))), -0.01, 3); }
         };
-        web(-6.97, -3.4, -6.55, -3.95, 2.25, 3.08, false); web(-6.97, 3.5, -6.72, 3.95, 2.4, 3.08, true);
-        web(3.47, -3.35, 2.9, -3.95, 2.3, 3.08, true); web(3.47, 3.4, 2.95, 3.95, 2.4, 3.08, false);
-        web(-3.52, 3.62, -3.24, 3.95, 2.5, 3.08, true);
+        const X = V(1, 0, 0), Z = V(0, 0, 1), nX = V(-1, 0, 0), nZ = V(0, 0, -1);
+        web(-6.97, -3.95, X, Z, 0.45, 0.3, 2.3, 3.06); web(-6.97, 3.95, X, nZ, 0.3, 0.3, 2.45, 3.06);
+        web(3.47, -3.95, nX, Z, 0.5, 0.3, 2.35, 3.06); web(3.47, 3.95, nX, nZ, 0.26, 0.3, 2.78, 3.06);
+        web(-3.52, 3.95, X, nZ, 0.28, 0.3, 2.55, 3.06);
+        const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+        const m = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xa29d92, transparent: true, opacity: 0.3, depthWrite: false }));
+        m.renderOrder = 2; this.group.add(m);
       }
       // perforated steel panels over the whole ceiling
       // (with the roof hatch's opening cut in it, over the airlock)
@@ -12871,18 +12961,19 @@ const Ship = (() => {
       // It's drawn on a dome round the eye, each pixel's line of sight bent as it would be (see uMode), over a snapshot
       // of the sky out here (skyShot: as it is when the lever's pulled; then, from in the throat, the one we're bound
       // for, as it'll be when we come out). What's through a mouth, from outside, is the far side's own sky, worked
-      // out as it's looked at (farSky, set up by holeFar), since that world isn't there to be seen until we arrive.
+      // out as it's looked at (farSky, set up by holeFar), and in it the world we're bound for itself, with whatever
+      // circles it and its rings, from a snapshot of it taken at the lever (farShot, tObj) from where the far mouth is,
+      // where we'll come out.
       this.holeU = {
         tSky: { value: null }, tFar: { value: null }, uFarMix: { value: 0 }, uMode: { value: 0 }, uP: { value: V(400, 0, 0) }, uA: { value: 0 }, uL: { value: new THREE.Vector2(HOLE.L, 0) },
         uBend: { value: new THREE.Vector2(HOLE.bend, HOLE.mass) }, uTexel: { value: 0.003 }, uK: { value: 0 }, uGlint: { value: 0 },
-        uFarM: { value: new THREE.Matrix3() }, uFarW: { value: V(1, 0, 0) }, uFarR: { value: 0.05 }, uFarSun: { value: V(0, 1, 0) }, uGal: { value: V(0, 0, 1) },
-        uFarTint: { value: new THREE.Color() }, uFarAir: { value: new THREE.Color() }, uFarAirless: { value: 0 },
+        uFarM: { value: new THREE.Matrix3() }, uFarQ: { value: new THREE.Matrix3() }, uFarSun: { value: V(0, 1, 0) }, uGal: { value: V(0, 0, 1) }, tObj: { value: null }, uObj: { value: 0 },
       };
       this.hole = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), new THREE.ShaderMaterial({
         uniforms: this.holeU,
         vertexShader: 'varying vec3 vD; void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vD = wp.xyz - cameraPosition; gl_Position = projectionMatrix * viewMatrix * wp; }',
-        fragmentShader: `uniform samplerCube tSky, tFar; uniform float uMode, uA, uTexel, uK, uGlint, uFarR, uFarAirless, uFarMix; uniform vec2 uL, uBend;
-          uniform vec3 uP, uFarW, uFarSun, uGal, uFarTint, uFarAir; uniform mat3 uFarM; varying vec3 vD;
+        fragmentShader: `uniform samplerCube tSky, tFar, tObj; uniform float uMode, uA, uTexel, uK, uGlint, uFarMix, uObj; uniform vec2 uL, uBend;
+          uniform vec3 uP, uFarSun, uGal; uniform mat3 uFarM, uFarQ; varying vec3 vD;
           float hs(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
           float vn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
             return mix(mix(mix(hs(i), hs(i + vec3(1.0, 0.0, 0.0)), f.x), mix(hs(i + vec3(0.0, 1.0, 0.0)), hs(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
@@ -12915,15 +13006,6 @@ const Ship = (() => {
             // (its sun: a blinding point; bloom does the rest)
             float ds = length(d - uFarSun), ss = 0.005, sw = ss * ss + w * w;
             c += vec3(1.0, 0.95, 0.86) * (400.0 * ss * ss / sw * exp(-ds * ds / sw) + 0.15 * exp(-ds * 30.0));
-            // (the world, straight through: lit by that sun, a sliver of bright air round its sunward limb; seen too
-            // small to make out, the light of it spread over the pixel)
-            float fw = dot(d, uFarW); vec3 v = d - uFarW * fw; float lv = length(v);
-            if (fw > 0.0 && lv < uFarR + w) {
-              float rr = min(lv / uFarR, 1.0); vec3 nn = v / uFarR - uFarW * sqrt(1.0 - rr * rr);
-              float lit = max(dot(nn, uFarSun), 0.0), tex = 0.75 + 0.5 * vn(uFarM * nn * 9.0);
-              vec3 wc = uFarTint * (0.9 * lit * tex + 0.004) + uFarAir * (1.0 - uFarAirless) * pow(rr, 5.0) * smoothstep(-0.25, 0.35, dot(nn, uFarSun)) * 0.7 * smoothstep(uFarR, 0.2 * uFarR, w);
-              c = mix(c, wc, (1.0 - smoothstep(uFarR - w, uFarR + w, lv)) * uFarR * uFarR / (uFarR * uFarR + w * w));
-            }
             return c;
           }
           void main(){
@@ -12956,10 +13038,20 @@ const Ship = (() => {
               far = cp >= 0.0 ? 1.0 : 0.0;
             }
             vec3 gx = dFdx(sd), gy = dFdy(sd), px = fwidth(d);
-            // (this side: the snapshot; the far side: its own sky, or (uFarMix) the snapshot of what's really there)
+            // (the far side as it's laid out from the far mouth: the middle of this one turned onto the way to the world)
+            vec3 fd = uFarQ * sd;
+            // (this side: the snapshot; the far side: its own sky with the world we're bound for in it, or (uFarMix) the
+            // snapshot of what's really there)
             vec3 col;
             if (far < 0.5) col = textureGrad(tSky, sd, gx, gy).rgb;
-            else { col = uFarMix < 1.0 ? farSky(sd, 0.7 * max(length(gx), length(gy)) + 1e-5) : vec3(0.0); if (uFarMix > 0.0) col = mix(col, textureGrad(tFar, sd, gx, gy).rgb, uFarMix); }
+            else {
+              col = vec3(0.0);
+              if (uFarMix < 1.0) {
+                col = farSky(fd, 0.7 * max(length(gx), length(gy)) + 1e-5);
+                if (uObj > 0.0) { vec4 ob = textureGrad(tObj, fd, uFarQ * gx, uFarQ * gy); col = ob.rgb + col * (1.0 - min(ob.a, 1.0)); }
+              }
+              if (uFarMix > 0.0) col = mix(col, textureGrad(tFar, sd, gx, gy).rgb, uFarMix);
+            }
             // (a mouth too small to make out still lets the far side's light through: a new star, where space bends)
             if (uMode < 0.5 && uGlint > 0.0) { float th = length(d - normalize(uP)), pw = max(length(px), 1e-5);
               float gl = uGlint * (exp(-th * th / (pw * pw * 3.0)) + 0.04 * exp(-th / (pw * 5.0))); col += vec3(0.86, 0.92, 1.0) * gl; a = max(a, min(1.0, gl)); }
@@ -12969,6 +13061,8 @@ const Ship = (() => {
         blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       }));
       this.hole.position.copy(_camP); this.hole.visible = false; this.hole.frustumCulled = false; this.hole.renderOrder = 50; sp.add(this.hole);
+      // (which way the world we're bound for will be when we come out: farShot)
+      this.holeW = V(1, 0, 0);
       // coming down out of orbit (see orbit); 0..1: how far we've come in after a jump (arrival)
       this.glide = null; this.arrive = 1; this.inWarp = false;
       // the current height above the surface
@@ -13342,7 +13436,8 @@ const Ship = (() => {
           X.row += n; if (X.row >= H) { X.row = -1; X.ready = true; X.t = 0; }
         }
       }
-      if (X.ready && !X.want) X.fade = Math.min(1, X.fade + dt / 1.5);
+      // (not in a wormhole's throat: the new world's cloud comes in once we're out, as it swells up)
+      if (X.ready && !X.want && !this.inWarp) X.fade = Math.min(1, X.fade + dt / 1.5);
       X.t += dt;
       if (this.wxStorms) this.wxStorms.forEach((s, i) => { this.vturnU.value[i] = s.w * X.t; });
       this.stepLightning(dt);
@@ -13391,6 +13486,7 @@ const Ship = (() => {
       }
     }
     setPlanet(tint, atmo, airless, giant) {
+      this.planetArgs = [tint, atmo, airless, giant];
       this.planetMat.color.set(tint); this.atmo.material.uniforms.tint.value.set(atmo); this.pdU.tint.value.set(atmo); this.plasma.material.uniforms.uAir.value.set(atmo); this.cloudU.uAmb.value.set(atmo);
       // (an airless moon or rock: cratered grey dust, no cloud, no air to glow at the limb or to burn coming down)
       this.airless = !!airless;
@@ -13633,7 +13729,7 @@ const Ship = (() => {
     // A new elliptical orbit: sometimes we swing in close, sometimes the whole world hangs far off like Saturn from a moon.
     // The ship holds its attitude so the planet stays framed in the windshield; our motion around it moves the sun.
     // (byGiant: round one of a giant's moons, which parks higher, so the moon sits small in the glass against the giant)
-    setOrbit(seed, look, byGiant) {
+    setOrbit(seed, look, byGiant, noWeather) {
       const r = new RNG(seed), R = this.R;
       const D = V(1, r.range(0.04, 0.16), r.range(-0.42, -0.1)).normalize();
       const N0 = V(0, 1, 0).sub(D.clone().multiplyScalar(D.y)).normalize();
@@ -13649,7 +13745,7 @@ const Ship = (() => {
       this.orb = { D, N, B: new THREE.Vector3().crossVectors(N, D).normalize(), rp: a * (1 - e), ra: a * (1 + e), period: r.range(600, 840) * 2.5, phase: r.range(0, TAU), sunPhase: r.range(1.2, 2.2), spin: r.range(0.004, 0.009) * 0.85 };
       this.tilt.rotation.set(r.range(-0.35, 0.35), 0, r.range(0.2, 0.55));
       // (and its own weather today: the same seed, the world's own character)
-      if (!look.airless && !look.giant) this.setWeather(seed, typeof SITE_LOOK === 'undefined' ? null : Object.keys(SITE_LOOK).find((k) => SITE_LOOK[k] === look));
+      if (!look.airless && !look.giant && !noWeather) this.setWeather(seed, typeof SITE_LOOK === 'undefined' ? null : Object.keys(SITE_LOOK).find((k) => SITE_LOOK[k] === look));
       // (rings: only round the worlds that have them; never round an airless moon or rock)
       this.ringOwn = !!look.rings && !look.airless; this.ringPlanet = null; this.hold = 0;
       // (the other ship today: lower down, so it goes round faster, coming across the face of the world toward us)
@@ -13752,7 +13848,8 @@ const Ship = (() => {
       const dOrb = dist;
       const nu = 2 * Math.atan2(Math.sqrt(1 + e) * Math.sin(E / 2), Math.sqrt(1 - e) * Math.cos(E / 2));
       // arriving from a jump the world swells up out of the distance (as the gap closes, not the distance: steadily)
-      if (this.arrive < 1) dist *= Math.exp(Math.log(14) * (1 - this.arrive));
+      // (from arriveK times as far off: where the far mouth of the wormhole it came through was, see farShot)
+      if (this.arrive < 1) dist *= Math.exp(Math.log(this.arriveK || 14) * (1 - this.arrive));
       // In orbit the world hangs off to one side of the windshield, and the whole sky (world, sun, stars) turns
       // together when the ship does. Dropping out of a jump nose-on to the world, the ship eases round into its
       // orbit's framing (turn: 1 nose-on, 0 the orbit's framing).
@@ -13879,54 +13976,169 @@ const Ship = (() => {
     // ---------- the wormhole (see buildSpace) ----------
     // a snapshot of the whole sky round the ship, for the wormhole to bend: everything out there as it stands, even
     // what's hidden from the throat, but not the wormhole itself. 0: the sky we're leaving, 1: the one we're bound for
-    // (the second only seen small in the throat and round the mouth behind, so taken coarser)
+    // (the second only seen small in the throat and round the mouth behind, so taken coarser; and without the cloud of
+    // the world we've left, still drawn over the new one until its own is worked out: see stepWeather)
     skyShot(i) {
       const r = R.renderer, U = this.holeU, st = this.stars.material.uniforms, rts = this.holeRT || (this.holeRT = []);
-      // (about as sharp as the screen shows the sky, so what's bent round the mouth isn't blurred or swollen)
-      const px = r.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(R.camera.fov) / 2));
-      if (!rts[i]) {
-        const size = clamp(2 ** Math.floor(Math.log2(px * Math.PI / 2)) >> i, 256, 1024);
-        rts[i] = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
-        rts[i].cam = new THREE.CubeCamera(5, 250000, rts[i]); rts[i].cam.position.copy(_camP);
-      }
+      if (!rts[i]) rts[i] = this.holeCube(this.holeSize() >> i);
       const rt = rts[i];
       if (i === 0) { U.tSky.value = rt.texture; U.uTexel.value = Math.PI / 2 / rt.width; } else U.tFar.value = rt.texture;
-      const keep = [this.hole.visible, this.pgroup.visible, this.ringSky.visible, this.sunCore.material.opacity, st.uFade.value];
+      const X = this.wx, noCloud = i === 1 && (X.want || X.row >= 0);
+      const keep = [this.hole.visible, this.pgroup.visible, this.ringSky.visible, this.sunCore.material.opacity, st.uFade.value, this.clouds.visible, this.pdU.cfade.value];
       this.hole.visible = false; this.pgroup.visible = true; this.ringSky.visible = !!this.ringPlanet; this.sunCore.material.opacity = this.sunVis ?? 1;
-      st.uFade.value = 1; st.uPx.value = Math.min(1, rt.width / (Math.PI / 2) / px);
+      if (noCloud) { this.clouds.visible = false; this.pdU.cfade.value = 0; }
+      st.uFade.value = 1; st.uPx.value = Math.min(1, rt.width / (Math.PI / 2) / this.holePx());
+      try { this.holeSnap(rt, 1); } finally {
+        [this.hole.visible, this.pgroup.visible, this.ringSky.visible, this.sunCore.material.opacity, st.uFade.value, this.clouds.visible, this.pdU.cfade.value] = keep; st.uPx.value = 1;
+      }
+    }
+    // (how many pixels the screen gives a radian of sky; and so a snapshot about as sharp as the screen shows it, so
+    // what's bent round the mouth isn't blurred or swollen)
+    holePx() { return R.renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(R.camera.fov) / 2)); }
+    holeSize() { return clamp(2 ** Math.floor(Math.log2(this.holePx() * Math.PI / 2)), 256, 1024); }
+    holeCube(size) {
+      const rt = new THREE.WebGLCubeRenderTarget(clamp(size, 256, 1024), { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+      rt.cam = new THREE.CubeCamera(5, 250000, rt); rt.cam.position.copy(_camP); return rt;
+    }
+    // (the backdrop into a cube, each face cleared first, to black or (a 0) to nothing: the frame's own clearing is done
+    // by hand)
+    holeSnap(rt, a) {
+      const r = R.renderer, ac = r.autoClear, cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha();
       this.pgroup.updateMatrixWorld(true);
-      // (each face cleared first: the frame's own clearing is done by hand)
-      const ac = r.autoClear, cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha(); r.autoClear = true; r.setClearColor(0x000000, 1);
+      r.autoClear = true; r.setClearColor(0x000000, a);
       try { rt.cam.update(r, R.bgScene); } finally { r.autoClear = ac; r.setClearColor(cc, ca); }
-      [this.hole.visible, this.pgroup.visible, this.ringSky.visible, this.sunCore.material.opacity, st.uFade.value] = keep; st.uPx.value = 1;
+    }
+    // The world we're bound for (o: G.orbitSetup's), for the wormhole to show through its mouth: set up for a moment
+    // in place of this one, straight out ahead the way we'll come out, lit by its own sun, with whatever circles it and
+    // its rings, a snapshot taken of it (with nothing else: not the stars or the sun, which the far sky has of its own
+    // (holeFar), nor its cloud, which isn't worked out until we're there), and this one put back just as it was. It's
+    // taken from where the far mouth is, which is where we'll come out (holeK: how many times further off than our
+    // orbit), near enough that the world shows in the mouth about FAR_R across, but never so near it doesn't swell
+    // up as we brake in.
+    farShot(o, tNow) {
+      const U = this.holeU, pd = this.pdU, sp = this.pgroup.parent, sun = R.bgSun.position.clone();
+      const keep = {
+        pa: this.planetArgs, scar: pd.scar.value.map((v) => v.clone()), cfade: pd.cfade.value, ring: Object.fromEntries(Object.entries(this.ringU).map(([k, u]) => [k, cloneU(u.value)])),
+        orb: this.orb, tilt: this.tilt.rotation.clone(), ringOwn: this.ringOwn, ringPlanet: this.ringPlanet, ringN0: this.ringN0, hold: this.hold, turn: this.turn, glide: this.glide, speckO: this.speckO, arrive: this.arrive, arriveK: this.arriveK,
+        bodiesG: this.bodiesG, bodyRims: this.bodyRims, bodyOrbits: this.bodyOrbits, casters: this.casters, byWorld: this.byWorld, drift: this.drift,
+        vis: sp.children.map((c) => c.visible), speck: this.speck && this.speck.visible, imp: this.imp && this.imp.g.visible,
+      };
+      if (keep.bodiesG) this.pgroup.remove(keep.bodiesG);
+      this.bodiesG = null;
+      try {
+        const L = o.look;
+        this.setPlanet(L.tint, L.atmo, L.airless, L.giant); this.setScars(o.scars);
+        this.setOrbit(o.seed, L, o.byGiant, true); this.setBodies(o.bodies(), o.rings());
+        // (nose-on to it, from where we'll come out)
+        this.turn = 1; this.arrive = 1; this.inWarp = false;
+        this.holeK = this.arriveK = clamp(this.R / Math.sin(FAR_R) / this.orbit(0, tNow).dist, 2, 14);
+        this.arrive = 0; this.orbit(0, tNow);
+        U.uFarSun.value.copy(this.sunDir); this.planet.getWorldPosition(this.holeW).sub(_camP).normalize();
+        for (const c of sp.children) c.visible = c === this.pgroup || (c === this.ringSky && !!this.ringPlanet);
+        this.clouds.visible = false; pd.cfade.value = 0;
+        if (this.speck) this.speck.visible = false;
+        if (this.imp) this.imp.g.visible = false;
+        for (const d of this.drift || []) d.m.visible = false;
+        R.bgSun.position.copy(this.sunDir);
+        const rt = this.holeObjRT || (this.holeObjRT = this.holeCube(Math.min(512, this.holeSize())));
+        this.holeSnap(rt, 0);
+        U.tObj.value = rt.texture; U.uObj.value = 1;
+      } finally {
+        // (and back as we were)
+        const mats = new Set();
+        if (this.bodiesG) {
+          for (const m of this.bodiesG.children) { if (!m.userData.shared) m.geometry.dispose(); mats.add(m.material); }
+          this.pgroup.remove(this.bodiesG);
+        }
+        for (const m of mats) m.dispose();
+        this.bodiesG = keep.bodiesG; if (keep.bodiesG) this.pgroup.add(keep.bodiesG);
+        for (const k of ['bodyRims', 'bodyOrbits', 'casters', 'byWorld', 'drift', 'orb', 'ringOwn', 'ringPlanet', 'ringN0', 'hold', 'turn', 'glide', 'speckO', 'arrive', 'arriveK']) this[k] = keep[k];
+        this.tilt.rotation.copy(keep.tilt);
+        for (const [k, v] of Object.entries(keep.ring)) this.ringU[k].value = restoreU(this.ringU[k].value, v);
+        pd.scar.value.forEach((v, i) => v.copy(keep.scar[i]));
+        if (keep.pa) this.setPlanet(...keep.pa);
+        sp.children.forEach((c, i) => { if (i < keep.vis.length) c.visible = keep.vis[i]; });
+        if (this.speck) this.speck.visible = keep.speck;
+        if (this.imp) this.imp.g.visible = keep.imp;
+        this.orbit(0, tNow); pd.cfade.value = keep.cfade; this.clouds.visible = this.cloudsOn && this.wx.fade > 0;
+        R.bgSun.position.copy(sun);
+      }
     }
     // coming out of the far mouth: it's behind us now, the sky we left in it and the new one bent round it
     holeTurn() {
-      const U = this.holeU, a = U.tSky.value; U.tSky.value = U.tFar.value; U.tFar.value = a; U.uFarMix.value = 1;
+      const U = this.holeU, a = U.tSky.value; U.tSky.value = U.tFar.value; U.tFar.value = a; U.uFarMix.value = 1; U.uObj.value = 0;
       if (this.holeRT) { this.holeRT.reverse(); if (this.holeRT[0]) U.uTexel.value = Math.PI / 2 / this.holeRT[0].width; }
     }
-    holeFree() { if (this.holeRT) { for (const rt of this.holeRT) if (rt) rt.dispose(); this.holeRT = null; } const U = this.holeU; U.tSky.value = U.tFar.value = null; U.uFarMix.value = 0; this.hole.visible = false; }
-    // what's through a mouth from outside: another sky, its stars turned round by seed, with its sun and its galaxy
-    // across it, and in the middle (straight on through, at) a world in look's colours (setPlanet's)
-    holeFar(look, seed, at) {
+    holeFree() {
+      if (this.holeRT) { for (const rt of this.holeRT) if (rt) rt.dispose(); this.holeRT = null; }
+      if (this.holeObjRT) { this.holeObjRT.dispose(); this.holeObjRT = null; }
+      const U = this.holeU; U.tSky.value = U.tFar.value = U.tObj.value = null; U.uFarMix.value = 0; U.uObj.value = 0; this.hole.visible = false;
+    }
+    // what's through a mouth from outside: another sky, its stars turned round by seed, with its sun (where it really
+    // is from where we'll come out: farShot) and its galaxy across it
+    holeFar(seed) {
       const U = this.holeU, r = new RNG(seed), e = new THREE.Euler(r.range(0, TAU), r.range(0, TAU), r.range(0, TAU));
-      U.uFarM.value.setFromMatrix4(new THREE.Matrix4().makeRotationFromEuler(e));
-      U.uFarW.value.copy(at).normalize();
-      // (its sun well off to the right and up a little, so the world shows as a fat crescent clear of the windshield's
-      // middle post; the galaxy slanting across somewhere)
-      const side = U.uFarW.value.clone().cross(V(0, 1, 0)).normalize(), a = r.range(0.7, 1.1);
-      U.uFarSun.value.copy(U.uFarW.value).multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a)).add(V(0, r.range(0.15, 0.45), 0)).normalize();
+      U.uFarM.value.setFromMatrix4(new THREE.Matrix4().makeRotationFromEuler(e)); U.uFarQ.value.identity();
+      U.uFarSun.value.set(0.6, 0.3, 0.75).normalize();
       U.uGal.value.set(r.range(-1, 1), r.range(-1, 1), r.range(-1, 1)).normalize();
-      U.uFarR.value = r.range(0.16, 0.2);
-      U.uFarTint.value.set(look.tint); U.uFarAir.value.set(look.atmo); U.uFarAirless.value = look.airless ? 1 : 0;
     }
     // ---------- screens ----------
-    drawTerminal(lines) {
-      const [c, g] = this.termCanvas;
-      g.fillStyle = '#031006'; g.fillRect(0, 0, 256, 160);
-      g.fillStyle = '#5dff7a'; g.font = '16px "Share Tech Mono", monospace';
-      (lines || ['MERCY OS  v2.31', '----------------', 'TERMINAL READY', '', '> _']).forEach((l, i) => g.fillText(l, 12, 26 + i * 22));
-      for (let y = 0; y < 160; y += 3) { g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(0, y, 256, 1); }
+    // the terminal's own screen (drawn at twice its old size, so it can be read from behind whoever's at it): ready when
+    // nobody is; otherwise whose session it is, what they last ran and everything that came back (its colours and its
+    // buttons, wrapped to the screen, scrolled to where they're reading), and the line they're typing now
+    drawTerminal(st) {
+      const [c, g] = this.termCanvas, W = 512, Hh = 320, X = 20;
+      g.fillStyle = '#031006'; g.fillRect(0, 0, W, Hh);
+      g.fillStyle = '#5dff7a'; g.textBaseline = 'alphabetic'; g.textAlign = 'left';
+      const fit = (t, n) => (t.length > n ? t.slice(0, n - 1) + '~' : t);
+      if (!st) {
+        g.font = '32px "Share Tech Mono", monospace';
+        ['MERCY OS  v2.31', '----------------', 'TERMINAL READY', '', '> _'].forEach((l, i) => g.fillText(l, 24, 52 + i * 44));
+      } else {
+        const p = G.players.get(st.pid), who = p ? String(p.name || 'CREW').toUpperCase() : 'CREW';
+        g.font = '22px "Share Tech Mono", monospace'; g.fillText('MERCY OS v2.31', X, 30);
+        g.fillStyle = '#9dffb0'; g.textAlign = 'right'; g.fillText(fit('USER ' + who, 18), W - X, 30); g.textAlign = 'left';
+        g.fillStyle = '#2f9a48'; g.fillRect(X, 40, W - 2 * X, 2);
+        let y = 66;
+        if (st.cmd) { g.fillStyle = '#c8ffd2'; g.font = '22px "Share Tech Mono", monospace'; g.fillText(fit('> ' + st.cmd.toUpperCase(), 40), X, y); y += 8; }
+        // (each line as its pieces, wrapped into rows a screen wide; where each line's first row is, to scroll to it)
+        g.font = '16px "Share Tech Mono", monospace';
+        const cw = g.measureText('M').width, N = Math.floor((W - 2 * X - 14) / cw), LH = 19;
+        const rows = [], first = [];
+        for (const l of st.lines || []) {
+          const segs = typeof l === 'string' ? [{ t: l }] : l.segs ? l.segs : [l];
+          first.push(rows.length); let row = [], n = 0;
+          for (const sg of segs) {
+            let t = String(sg.t || '');
+            while (t.length) {
+              if (n >= N) { rows.push(row); row = []; n = 0; }
+              let k = Math.min(t.length, N - n);
+              if (k < t.length) { const sp = t.lastIndexOf(' ', k); if (sp > 0 && sp >= k - 16) k = sp + 1; }
+              row.push({ t: t.slice(0, k), c: sg.c, b: !!sg.cmd }); n += k; t = t.slice(k);
+              if (t.length) { rows.push(row); row = []; n = 0; }
+            }
+          }
+          rows.push(row);
+        }
+        const y0 = y + 4, y1 = Hh - 64, fitRows = Math.floor((y1 - y0) / LH), r0 = Math.min(first[st.top | 0] ?? 0, Math.max(0, rows.length - fitRows));
+        const col = { hi: '#c8ffd2', dim: '#2f9a48', bad: '#ff7a52', btn: '#9dffb0' };
+        if (!rows.length && !st.cmd) { g.fillStyle = '#2f9a48'; g.fillText('USER SESSION ACTIVE', X, y0 + LH); }
+        for (let i = 0; i < fitRows && r0 + i < rows.length; i++) {
+          let x = X; const ry = y0 + (i + 1) * LH - 4;
+          for (const sg of rows[r0 + i]) {
+            const w = sg.t.length * cw; g.fillStyle = col[sg.c] || '#5dff7a';
+            if (sg.b && sg.c === 'btn') { g.strokeStyle = 'rgba(120,255,120,.45)'; g.lineWidth = 1; g.strokeRect(x - 1.5, ry - 14, w + 3, 18); }
+            g.fillText(sg.t, x, ry); x += w;
+          }
+        }
+        // (marks that there's more above or below where they're reading)
+        g.fillStyle = '#9dffb0';
+        if (r0 > 0) g.fillText('\u25B2', W - X - 8, y0 + 14);
+        if (r0 + fitRows < rows.length) g.fillText('\u25BC', W - X - 8, y1 - 4);
+        g.fillStyle = '#2f9a48'; g.fillRect(X, Hh - 56, W - 2 * X, 2);
+        g.fillStyle = '#c8ffd2'; g.font = '26px "Share Tech Mono", monospace'; g.fillText(fit('> ' + (st.typing || '').toUpperCase() + '_', 32), X, Hh - 20);
+      }
+      for (let y = 0; y < Hh; y += 4) { g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(0, y, W, 2); }
       this.termTex.needsUpdate = true;
     }
     drawMonitor(run) {
@@ -17993,6 +18205,7 @@ const CrewCam = (() => {
     }
     // what the radar found
     drawBlips(X, Y, t, (b) => b.zone === 'in' && b.lv === L);
+    drawGlows(X, Y, t, (o) => o.y < FAC_Y0 + 60 && fac.levelAt(o.x, o.z, o.y) === L);
     if (more) more(X, Y, (o) => fac.levelAt(o.x, o.z, o.y) === L);
     // the crew on this level
     for (const q of crew) {
@@ -18018,12 +18231,23 @@ const CrewCam = (() => {
     if (G.ext) for (const o of G.ext.interact) tag(o.which === 'fire' ? 'FIRE EXIT' : 'ENTRANCE', X(o.x), Y(o.z), '#ff6a50');
     for (const pod of Pods.list) if (pod.hit) tag(pod.opened ? 'POD (EMPTY)' : 'SUPPLY POD', X(pod.x), Y(pod.z), '#ffd040');
     drawBlips(X, Y, t, (b) => b.zone === 'out');
+    drawGlows(X, Y, t, (o) => o.y >= FAC_Y0 + 60);
     if (more) more(X, Y, () => true);
     for (const q of crew) {
       if (!q.alive || q.zone !== 'out') continue;
       const Q = posOf(q), col = suitCss(q.color), isP = q === p, x = X(Q.x), y = Y(Q.z);
       arrow(x, y, Q.yaw, isP ? 8 : 6, col, isP);
       if (!G.inShip(q)) tag(String(q.name).toUpperCase().slice(0, 12), x, y + 15, col);
+    }
+  }
+  // lit chem lights lying where they were left: each carries a locator tag, so a trail of them shows up on the map as
+  // green dots, and whoever's watching from the ship can talk the crew back along it
+  function drawGlows(X, Y, t, ok) {
+    for (const it of G.items.values()) {
+      if (!it.on || it.holder != null || !ITEMS[it.type].chem || !ok(it.pos)) continue;
+      const x = X(it.pos.x), y = Y(it.pos.z), a = 0.75 + 0.25 * Math.sin(t * 3 + it.id);
+      mg.fillStyle = `rgba(140,255,124,${0.18 * a})`; mg.beginPath(); mg.arc(x, y, 9, 0, TAU); mg.fill();
+      mg.fillStyle = `rgba(160,255,140,${a})`; mg.beginPath(); mg.arc(x, y, 3.4, 0, TAU); mg.fill();
     }
   }
   function drawBlips(X, Y, t, which) {
@@ -19693,7 +19917,7 @@ const HUD = (() => {
   let noticeT = 0, toastT = 0, lastSlots = '', labels = [], bubbles = [], promptKey = '', holdOn = false, trackerSweep = 0, trackerBeepT = 0, pings = 0;
   let termHistory = [], termHistIdx = -1, lastCmd = '', tearTimer = null, staminaActive = 0, lastW = '';
   const proj = new THREE.Vector3();
-  const QUICK = ['store', 'sites', 'sell', 'quota', 'scan', 'bestiary', 'crew', 'help'];
+  const QUICK = ['store', 'sites', 'sell', 'quota', 'scan', 'bestiary', 'crew', 'log', 'help'];
 
   function buildIcons() {
     for (const k of Object.keys(ITEMS)) { try { icons[k] = R.snapshot(ItemMeshes.build(k), 80); } catch (e) { icons[k] = null; } }
@@ -19704,9 +19928,12 @@ const HUD = (() => {
       const x = it(id), d = x && ITEMS[x.type];
       let inner = `<span class="num">${i + 1}</span>`;
       if (x) {
-        inner += icons[x.type] ? `<img src="${icons[x.type]}" width="52" height="52" style="image-rendering:pixelated">` : '';
+        // a can or a painting shows its own colours (drawn the first time one turns up)
+        const key = itemLook(x.type, x.id);
+        if (!(key in icons)) { try { icons[key] = R.snapshot(ItemMeshes.build(x.type, x.id), 80); } catch (e) { icons[key] = null; } }
+        inner += icons[key] ? `<img src="${icons[key]}" width="52" height="52" style="image-rendering:pixelated">` : '';
         inner += `<span class="nm">${esc(d.name)}</span>`;
-        if (d.battery) inner += `<div class="bat"><div style="width:${Math.round(x.battery * 100)}%"></div></div>`;
+        if (d.battery || d.blast) inner += `<div class="bat"><div style="width:${Math.round(x.battery * 100)}%"></div></div>`;
         if (x.on) inner += '<span class="on"></span>';
       }
       return `<div class="slot${i === me.sel ? ' sel' : ''}">${inner}</div>`;
@@ -19744,7 +19971,7 @@ const HUD = (() => {
     cmd = cmd.trim(); if (!cmd) return;
     termHistory.unshift(cmd); termHistIdx = -1;
     const c = cmd.toLowerCase();
-    if (c === 'clear' || c === 'cls' || c === 'home') { home(); return; }
+    if (c === 'clear' || c === 'cls' || c === 'home') { home(); G.request({ a: 'termHome' }); return; }
     if (c === 'exit' || c === 'quit' || c === 'close') { HUD.closeTerminal(true); return; }
     lastCmd = c;
     SFX.play('beep', null, { f: 1200 });
@@ -19785,8 +20012,22 @@ const HUD = (() => {
         else if (e.key === 'PageDown' || e.key === 'PageUp') { $('term-out').scrollTop += (e.key === 'PageDown' ? 1 : -1) * 200; updateMore(); e.preventDefault(); }
         else SFX.play('key');
       });
+      // (what you type shows on the terminal's own screen too, for whoever's looking over your shoulder)
+      let typeT = null;
+      ti.addEventListener('input', () => { if (typeT) return; typeT = setTimeout(() => { typeT = null; if (termOpen) G.request({ a: 'termType', text: ti.value }); }, 120); });
       $('term-out').addEventListener('click', (e) => { const c = e.target.closest('.cmd'); if (c) runTerm(c.dataset.cmd); if (!Touch.on) ti.focus(); });
       $('term-out').addEventListener('scroll', updateMore);
+      // (the terminal's own screen follows your scrolling: the first line you can see, counted past the echo)
+      let scrollT = null;
+      $('term-out').addEventListener('scroll', () => {
+        if (scrollT) return;
+        scrollT = setTimeout(() => {
+          scrollT = null; if (!termOpen) return;
+          const o = $('term-out'), kids = [...o.children], skip = kids[0] && kids[0].classList.contains('echo') ? 1 : 0;
+          let i = kids.findIndex((k) => k.offsetTop - o.offsetTop + k.offsetHeight > o.scrollTop + 2);
+          G.request({ a: 'termScroll', top: Math.max(0, (i < 0 ? kids.length - 1 : i) - skip) });
+        }, 150);
+      });
       $('term-exit').addEventListener('click', () => HUD.closeTerminal(true));
       $('terminal').addEventListener('mousedown', (e) => { if (e.target.id === 'terminal') HUD.closeTerminal(true); });
       const bar = $('term-bar');
@@ -19851,14 +20092,13 @@ const HUD = (() => {
       // (on a touch screen the keyboard only comes up when you tap the command line; the buttons cover most things)
       if (!Touch.on) setTimeout(() => $('term-input').focus(), 0);
       SFX.play('beep', null, { f: 660 }); SFX.play('static', null, { dur: 0.25, vol: 0.5 });
-      G.ship.drawTerminal(['MERCY OS  v2.31', '----------------', 'USER SESSION', 'ACTIVE', '> _']);
       clearTimeout(tearTimer); tearTimer = setTimeout(tear, 1500);
     },
     closeTerminal(relock) {
       if (!termOpen) return;
       termOpen = false; $('terminal').classList.add('hidden'); $('term-input').blur();
       clearTimeout(tearTimer);
-      G.ship.drawTerminal();
+      G.request({ a: 'termClose' });
       if (relock) Input.lock();
     },
     termPrint(lines) { if (termOpen) show(lines, lastCmd); },
@@ -19915,10 +20155,10 @@ const HUD = (() => {
     },
     spectate(p) {
       const e = $('spectate');
-      e.classList.add('on');
+      e.classList.add('on'); $('hud').classList.add('spec');
       e.innerHTML = p ? `SPECTATING <span style="color:var(--amber-hi)">${esc(p.name.toUpperCase())}</span><br><span style="font-size:18px;opacity:.6">[CLICK] NEXT CREWMATE</span>` : '<span style="color:var(--red)">ALL CREW LOST</span>';
     },
-    hideSpectate() { $('spectate').classList.remove('on'); },
+    hideSpectate() { $('spectate').classList.remove('on'); $('hud').classList.remove('spec'); },
     // a cinematic: bars close in top and bottom, the play HUD fades out of the way
     letterbox(on) { $('bars').classList.toggle('on', on); $('hud').classList.toggle('cine', on); },
     struggle(on) { $('struggle').classList.toggle('on', on); $('struggle').innerHTML = on ? 'SOMETHING IS ON YOUR HEAD<br><span style="font-size:22px">MASH [E] TO TEAR IT OFF</span>' : ''; },
@@ -20045,7 +20285,8 @@ const Player = (() => {
   const DOOR_HOLD = 0.5; let holdT = 0, holdOn = null;
   let onGround = true, crouch = false, crouchT = 0, stamina = 1, exhausted = false, bob = 0, stepAcc = 0, shake = 0, roll = 0, prevWade = 0;
   const SWING = 0.6; // how long a shovel swing takes, back to the shoulder (the hit goes out 0.16 s in)
-  let swingT = 0, swungHard = false, swingCd = 0, scanCd = 0, useCd = 0, airT = 0, pantT = 0, fovKick = 0, keyed = false, eatT = 0, unwrapT = 0;
+  const USE = 0.6, THROW = 0.45; // ringing / sounding a noisy thing; drawing back and throwing (it leaves the hand 60% through)
+  let swingT = 0, swungHard = false, swingCd = 0, scanCd = 0, useCd = 0, airT = 0, pantT = 0, fovKick = 0, keyed = false, eatT = 0, unwrapT = 0, useT = 0, throwT = 0, sprayT = 0;
   let target = null;
   // a ship seat (index into G.ship.seats) while sitting in it, and how far into the sitting-down move the view is
   let seat = null, sitT = 0;
@@ -20099,7 +20340,9 @@ const Player = (() => {
   // light (or put out) the lamp in your hand: everyone sees it, and it stays lit if you set it down
   function toggleLamp(it) {
     const d = ITEMS[it.type];
-    if (!it.on && d.battery && it.battery <= 0) { HUD.toast('Battery dead'); return; }
+    if (!it.on && d.battery && it.battery <= 0) { HUD.toast(d.chem ? 'It has gone dark' : 'Battery dead'); return; }
+    // (a chem light, once snapped, can't be put out again)
+    if (d.chem) { if (it.on) return; SFX.play('branch_snap', null, { vol: 0.3, pitch: 2.2 }); it.on = true; G.request({ a: 'lamp', item: it.id, on: true }); return; }
     SFX.play(it.on ? 'click' : d.lamp.fire ? 'match' : 'click', null, { vol: 0.8 });
     it.on = !it.on; G.request({ a: 'lamp', item: it.id, on: it.on });
   }
@@ -20190,6 +20433,22 @@ const Player = (() => {
       vm.holder.rotation.set(0.25 * e + j, j * 1.5, -j);
       vm.holder.position.set(-0.08 * e, 0.06 * e + j * 0.3, 0.1 * e);
     }
+    // using something that makes a noise: the bell is rung hard side to side, the camera comes up to the eye for its flash,
+    // the extinguisher bucks in the hands as it sprays, and anything else (horn, toy, radio, phone, till, bear) is lifted and
+    // worked at with a little shake, so you can see it's you making that racket
+    if (useT > 0 && vm.type) {
+      const p = 1 - useT / USE, e = sstep(0, 0.18, p) * (1 - sstep(0.75, 1, p)), h = holdOf(vm.type);
+      if (vm.type === 'bell') { const j = Math.sin(p * 38) * e; pivot(h, 0.1 * e, 0, j * 0.5, j * 0.02, 0.04 * e, 0); }
+      else if (vm.type === 'camera') { const k = Math.exp(-Math.pow((p - 0.45) / 0.04, 2)); pivot(h, 0.05 * k, 0, 0, (0.02 - h.p[0]) * e, (-0.12 - h.p[1]) * e, (-0.34 - h.p[2]) * e + 0.02 * k); }
+      else if (vm.type === 'extinguisher') { const j = (Math.random() - 0.5) * 0.025 * e; pivot(h, 0.12 * e + j, j, j, j, 0.02 * e, 0.03 * e); }
+      else { const j = Math.sin(p * 30) * e; pivot(h, 0.15 * e + j * 0.06, j * 0.08, -j * 0.05, -0.03 * e, 0.04 * e + j * 0.008, 0.03 * e); }
+    }
+    // throwing a stun grenade or a lit charge: the arm draws back and up past the shoulder, then whips forward and lets go
+    // (the throw is sent at the top of the whip; after that the hand is empty)
+    if (throwT > 0 && vm.type) {
+      const p = 1 - throwT / THROW, b = sstep(0, 0.6, p), f = sstep(0.6, 1, p);
+      pivot(holdOf(vm.type), -0.7 * b + 1.1 * f, 0.15 * b, -0.2 * b, 0.04 * b - 0.06 * f, 0.1 * b - 0.04 * f, 0.15 * b - 0.3 * f);
+    }
     // a lit charge spits sparks from its fuse
     if (vm.item && vm.type === 'bomb') { const sp = vm.item.getObjectByName('spark'); if (sp) sp.scale.setScalar(0.6 + Math.random() * 0.9); }
     if (vm.item) {
@@ -20206,6 +20465,11 @@ const Player = (() => {
       if (h.gripL) { const L = vm.armL; L.rotation.set(h.grL[0], h.grL[1], h.grL[2]); _vmv.set(0, 0, -0.04).applyEuler(L.rotation); L.position.set(h.p[0] + h.gripL[0] - _vmv.x, h.p[1] + h.gripL[1] - _vmv.y, h.p[2] + h.gripL[2] - _vmv.z); }
       else { vm.armL.position.set(h.p[0] - 0.22, h.p[1] - 0.06, h.p[2] + 0.12); vm.armL.rotation.set(0.1, -0.25, 0); }
     }
+  }
+  // turn the held thing (and the hands on it) about its own middle, not about your eye, then shift it by (dx, dy, dz)
+  function pivot(h, rx, ry, rz, dx, dy, dz) {
+    vm.holder.rotation.set(rx, ry, rz); _vmp.set(h.p[0], h.p[1], h.p[2]);
+    vm.holder.position.set(h.p[0] + dx, h.p[1] + dy, h.p[2] + dz).sub(_vmp.applyEuler(vm.holder.rotation));
   }
   function eyeH() { return lerp(1.62, 1.05, crouchT); }
   function surface(me) {
@@ -20506,24 +20770,36 @@ const Player = (() => {
       for (const id of me.slots) {
         const it = id != null && G.items.get(id); if (!it) continue;
         const d = ITEMS[it.type];
-        if (d.battery && it.on) { it.battery = Math.max(0, it.battery - dt / (d.battery * cells)); if (it.battery <= 0) { it.on = false; SFX.play('click'); HUD.toast(d.name + ': battery dead'); if (d.lamp) G.request({ a: 'lamp', item: it.id, on: false }); } }
+        if (d.battery && it.on) { it.battery = Math.max(0, it.battery - dt / (d.battery * (d.chem ? 1 : cells))); if (it.battery <= 0) { it.on = false; if (!d.chem) SFX.play('click'); HUD.toast(d.chem ? d.name + ': gone dark' : d.name + ': battery dead'); if (d.lamp) G.request({ a: 'lamp', item: it.id, on: false }); } }
       }
       // ---------- use item ----------
-      swingT = Math.max(0, swingT - dt); swingCd -= dt; useCd -= dt; scanCd -= dt; eatT = Math.max(0, eatT - dt); unwrapT = Math.max(0, unwrapT - dt);
+      swingT = Math.max(0, swingT - dt); swingCd -= dt; useCd -= dt; scanCd -= dt; eatT = Math.max(0, eatT - dt); unwrapT = Math.max(0, unwrapT - dt); useT = Math.max(0, useT - dt); throwT = Math.max(0, throwT - dt); sprayT -= dt;
       me.radio = false;
       if (cur && !ui) {
         const d = ITEMS[cur.type];
         if (Input.lmbP) {
           if (d.light || d.screen || cur.type === 'tracker') { if (cur.battery > 0) { cur.on = !cur.on; SFX.play('click'); } else HUD.toast('Battery dead'); }
+          // a chem light: the first click snaps it alight; after that, a click tosses it underarm where you're looking
+          // (aboard the ship there's nowhere to throw it: set it down instead)
+          else if (d.chem) {
+            if (!cur.on) toggleLamp(cur);
+            else if (useCd <= 0 && !G.playerAboard(me)) {
+              useCd = 0.7; throwT = THROW; SFX.play('swing', null, { vol: 0.35, pitch: 1.4 });
+              const id = cur.id;
+              setTimeout(() => { const e = cam.getWorldPosition(new THREE.Vector3()), dir = cam.getWorldDirection(new THREE.Vector3()); G.request({ a: 'toss', item: id, o: [e.x, e.y, e.z], d: [dir.x, dir.y, dir.z] }); }, THROW * 600);
+            }
+          }
           else if (d.lamp) toggleLamp(cur);
           else if (cur.type === 'shovel' && swingCd <= 0) {
             swingCd = 0.85; swingT = SWING; swungHard = false; SFX.play('swing');
             const e = cam.getWorldPosition(new THREE.Vector3()), dir = cam.getWorldDirection(new THREE.Vector3());
             setTimeout(() => G.request({ a: 'swing', o: [e.x, e.y, e.z], d: [dir.x, dir.y, dir.z] }), 160);
           } else if ((cur.type === 'stun' || d.bomb) && useCd <= 0) {
-            useCd = 1; SFX.play(d.bomb ? 'swing' : 'pin');
-            const e = cam.getWorldPosition(new THREE.Vector3()), dir = cam.getWorldDirection(new THREE.Vector3());
-            G.request({ a: 'throw', item: cur.id, o: [e.x, e.y, e.z], d: [dir.x, dir.y, dir.z] });
+            // the pin comes out (or the fuse is already going), the arm draws back, and it leaves the hand on the whip forward;
+            // where it goes is wherever you're looking as it leaves
+            useCd = 1; throwT = THROW; SFX.play(d.bomb ? 'swing' : 'pin');
+            const id = cur.id;
+            setTimeout(() => { const e = cam.getWorldPosition(new THREE.Vector3()), dir = cam.getWorldDirection(new THREE.Vector3()); G.request({ a: 'throw', item: id, o: [e.x, e.y, e.z], d: [dir.x, dir.y, dir.z] }); }, THROW * 600);
           } else if (d.gift && useCd <= 0 && unwrapT <= 0) {
             // tear it open; whatever was inside ends up in your hand
             useCd = 1.4; unwrapT = 0.8; SFX.play('unwrap', null, { vol: 0.8 });
@@ -20532,10 +20808,25 @@ const Player = (() => {
             // up to the mouth first; it is gone once it has gone down
             useCd = 1.4; eatT = 1.1; SFX.play(FOOD[cur.type].sound, null, { vol: 0.8 });
             const id = cur.id; setTimeout(() => G.request({ a: 'eat', item: id }), 650);
-          } else if (d.noise && useCd <= 0) { useCd = 1.4; G.request({ a: 'noise', item: cur.id }); }
+          } else if (d.noise && useCd <= 0) {
+            useCd = 1.4; useT = USE;
+            const e = cam.getWorldPosition(new THREE.Vector3()), dir = cam.getWorldDirection(new THREE.Vector3());
+            G.request({ a: 'noise', item: cur.id, o: [e.x, e.y, e.z], d: [dir.x, dir.y, dir.z] });
+          }
           else if (cur.type === 'walkie' && G.players.size <= 1 && useCd <= 0) {
             useCd = 2.5; SFX.play('static', null, { dur: 0.4 });
             if (Math.random() < 0.3) setTimeout(() => SFX.play('radio_ghost', null, { vol: 0.8 }), 600);
+          }
+        }
+        // spray paint: hold the click and it puffs a few times a second where you're looking, if there's a surface in
+        // reach; an empty can just rattles
+        if (d.paint && Input.lmb && sprayT <= 0) {
+          sprayT = 0.11;
+          if (cur.battery <= 0) { if (Input.lmbP) SFX.play('click', null, { vol: 0.5, pitch: 1.6 }); }
+          else {
+            const e = cam.getWorldPosition(new THREE.Vector3()), dir = cam.getWorldDirection(new THREE.Vector3()), h = G.mode === 'site' && G.paintHit(e, dir, me.zone);
+            if (h) G.request({ a: 'paint', item: cur.id, x: h.p.x, y: h.p.y, z: h.p.z, n: [h.n.x, h.n.y, h.n.z] });
+            else if (Input.lmbP) SFX.play('paint', null, { vol: 0.3 });
           }
         }
         // (keying it up: the click of the talk button and the hiss of the channel opening; letting go, the click again)
@@ -21941,7 +22232,7 @@ const SEC_PER_MIN = 2;
 const SPAWN_HOME = { crawler: ['machine', 'boiler', 'storage'], roach: ['storage', 'boiler', 'machine', 'lockers'], sister: ['morgue', 'lab', 'lockers', 'office'], mannequin: ['storage', 'morgue', 'lockers', 'office'], leech: ['boiler', 'machine', 'storage'] };
 const HUNTING = new Set(['charge', 'chase', 'hunt', 'drawn', 'drag']);
 const SELL_RATE = [1.0, 0.85, 0.7, 0.5];
-const PROTO = 22;
+const PROTO = 25;
 // the ship's flights between orbit and the ground (seconds, metres)
 const FLY = {
   landDur: 12, landH: 300, landRun: 190, // powered descent: from this high, this far back along the approach
@@ -21961,6 +22252,7 @@ const FLY = {
 // sunUp over the ground under it; starting deep on the night side, only just up)
 const ENTRY = { turn0: 0.4, burn: 6.5, drop: 7, air: 27, white: 35, site: 35.2, hAir: 0.07, hEnd: 0.02, trip: 1.3, tripMax: 1.75, sunUp: 0.65 };
 const _shQ = new THREE.Quaternion(), _rq2b = new THREE.Quaternion(), _lampP = new THREE.Vector3(), _fxA = new THREE.Vector3(), _fxD = new THREE.Vector3(), _fxV = new THREE.Vector3(), _rainV = new THREE.Vector3(), _rainP = new THREE.Vector3(), _boltA = new THREE.Vector3();
+const _holeM = new THREE.Matrix4(), _holeQ = new THREE.Quaternion(), _holeI = new THREE.Quaternion(), _holeC = new THREE.Vector3();
 const _orange = new THREE.Color(), _ahead = new THREE.Vector3(), _air = new THREE.Color(), _smokeCol = new THREE.Color(), _peekV = new THREE.Vector3(), _noGlow = new THREE.Color(0, 0, 0), _eyeAt = new THREE.Vector3();
 // a hyperjump to another world, through a wormhole: the drive winds up and the mouth opens ahead, the ship goes in
 // (punch), comes out of the far one (drop), brakes into orbit
@@ -21977,6 +22269,9 @@ const G = {
   dir: { t: 20, light: 0, beat: 0 }, now: 0,
   marks: [], flight: null, fp: null, shipM: new THREE.Matrix4(), shipQ: new THREE.Quaternion(), shipMoved: false,
   simCam: new THREE.Object3D(),
+  // the ship's terminal: who's at it (one at a time), what they last ran and what came back, and what they're typing
+  // (drawn on its screen for everyone to read over their shoulder)
+  term: { pid: null, cmd: '', lines: [], typing: '', top: 0 },
 
   // ======================= setup =======================
   init() {
@@ -22003,7 +22298,7 @@ const G = {
     for (const it of [...G.items.values()]) G.removeItem(it.id);
     for (const p of G.players.values()) if (p.avatar) p.avatar.dispose();
     for (const c of G.corpses) c.dispose();
-    G.players.clear(); G.items.clear(); G.monsters.clear(); G.corpses = []; G.myBody = null; Bots.reset();
+    G.players.clear(); G.items.clear(); G.term = { pid: null, cmd: '', lines: [], typing: '', top: 0 }; G.monsters.clear(); G.corpses = []; G.myBody = null; Bots.reset();
     G.noises = []; G.timers = []; G.grenades = []; G.round = null; G.leechOn = null; G.seq = null; G.flicker = 0;
     G.ship.setDoor(false); G.ship.door.t = 0;
     G.flight = null; G.updateFlight(0); G.ship.setLanded(false); SFX.setThrust(0, true, 0);
@@ -22135,6 +22430,16 @@ const G = {
         Rover.slotPos(it.basket, it.vis); it.pos.copy(it.vis); it.fallV = 0;
         it.mesh.position.copy(it.vis); it.mesh.rotation.set(0, Rover.state.yaw + Math.PI / 2 + [0.12, -0.1, 0.3][it.basket], Rover.state.carrier != null ? 0.2 : 0, 'YXZ');
         if (G.shipMoved && G.posAboard(it.vis)) { it.mesh.position.applyMatrix4(G.shipM); it.mesh.quaternion.premultiply(G.shipQ); }
+        continue;
+      }
+      // a chem light set down (or thrown) burns on where it lies until it's spent, the same on every peer
+      const D = ITEMS[it.type];
+      if (D.chem && it.on) { it.battery = Math.max(0, it.battery - dt / D.battery); if (it.battery <= 0) it.on = false; }
+      if (it.fly) {
+        const f = it.fly; f.t += dt; const k = Math.min(1, f.t / f.dur);
+        it.vis.lerpVectors(f.a, it.pos, k); it.vis.y += Math.sin(k * Math.PI) * Math.min(1, f.a.distanceTo(it.pos) * 0.1);
+        it.mesh.position.copy(it.vis); it.mesh.rotation.set(f.t * 13, it.ry, f.t * 4);
+        if (k >= 1) { it.fly = null; it.vis.copy(it.pos); SFX.play('drop', it.pos, { vol: 0.5, mat: ITEM_MAT[it.type], w: D.weight }); }
         continue;
       }
       if (it.vis.y > it.pos.y + 0.001 || Math.abs(it.vis.x - it.pos.x) > 0.001 || Math.abs(it.vis.z - it.pos.z) > 0.001) {
@@ -22271,7 +22576,7 @@ const G = {
   },
   teardownSite(full) {
     G.ship.glassU.uRainK.value = 0; G.rainAt = false;
-    G.clearMarks(); Pods.clear(); G.podBusy = false; G.ship.clearSmoke(); G.mists = [];
+    G.clearMarks(); G.clearPaint(); Pods.clear(); G.podBusy = false; G.ship.clearSmoke(); G.mists = [];
     for (const m of G.monsters.values()) { R.scene.remove(m.mesh); m.dispose(); }
     G.monsters.clear();
     const disposeGroup = (g) => { if (!g) return; R.scene.remove(g); g.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); };
@@ -22293,11 +22598,19 @@ const G = {
     CrewCam.setView(r.mon || 0);
     for (const p of G.players.values()) { const n = r.upgrades.belt ? 5 : 4; while (p.slots.length < n) p.slots.push(null); }
     if (G.jumping) return;   // (mid-jump: the new world appears when the ship drops out)
-    const look = SITE_LOOK[r.route] || SITE_LOOK.ashgrove; G.ship.setPlanet(look.tint, look.atmo, look.airless, look.giant);
-    G.ship.setScars((r.scars || []).filter((s) => s.site === r.route));
-    // each day / destination gets its own orbit (deterministic, so every crewmate sees the same sky)
-    const oseed = (r.day * 7919 + r.cycle * 104729 + [...r.route].reduce((s, c) => s + c.charCodeAt(0) * 31, 0)) >>> 0;
-    if (G.orbitSeed !== oseed) { G.orbitSeed = oseed; G.ship.setOrbit(oseed, look, !!(SITES[r.route].bonus && SITE_LOOK[SITES[r.route].bonus].giant)); G.ship.setBodies(G.bodiesAround(r.route), ringsToday(SITES[r.route].bonus || r.route, r)); }
+    const o = G.orbitSetup(r.route), look = o.look; G.ship.setPlanet(look.tint, look.atmo, look.airless, look.giant);
+    G.ship.setScars(o.scars);
+    if (G.orbitSeed !== o.seed) { G.orbitSeed = o.seed; G.ship.setOrbit(o.seed, look, o.byGiant); G.ship.setBodies(o.bodies(), o.rings()); }
+  },
+  // what the view from orbit round a world is made of today: its look, its fresh craters, its orbit (each day and
+  // destination its own, from seed: deterministic, so every crewmate sees the same sky), what circles it and its rings
+  orbitSetup(route) {
+    const r = G.run, s = SITES[route] || SITES.ashgrove;
+    return {
+      look: SITE_LOOK[route] || SITE_LOOK.ashgrove, scars: (r.scars || []).filter((x) => x.site === route),
+      seed: (r.day * 7919 + r.cycle * 104729 + [...route].reduce((h, c) => h + c.charCodeAt(0) * 31, 0)) >>> 0,
+      byGiant: !!(s.bonus && SITE_LOOK[s.bonus].giant), bodies: () => G.bodiesAround(route), rings: () => ringsToday(s.bonus || route, r),
+    };
   },
   // the sun just peeking out past the edge of what's eclipsing it: a flare where it is on screen (k 0..1)
   sunPeek(k, dir) {
@@ -22398,6 +22711,7 @@ const G = {
       items: [...G.items.values()].map(G.iinfo),
       monsters: [...G.monsters.values()].map((m) => m.serialize()),
       nest: G.fac && G.fac.nest ? G.fac.nest.hp : null,
+      paint: G.paints,
       // (on the way down out of orbit, before the site's there: how far down)
       seq: G.mode === 'landing' && !G.round && G.seq && G.seq.kind === 'land' ? { t: +G.seq.t.toFixed(2), site: G.seq.site, h0: G.ship.glide ? +G.ship.glide.h0.toFixed(5) : null } : null,
       // 0 shut, 1 open into the room, 3 open into the corridor, 2 broken
@@ -22410,6 +22724,7 @@ const G = {
       robot: G.robot ? { t: G.robot.t, items: G.robot.items } : null,
       pods: Pods.serialize(),
       rover: Rover.owned ? Rover.serialize() : null,
+      term: G.term.pid != null ? G.term : null,
     };
   },
   applyFullState(s) {
@@ -22425,6 +22740,7 @@ const G = {
       s.doors.forEach((o, i) => { const d = G.fac.doors[i]; if (!d) return; if (o === 2) { G.fac.breakDoor(d); return; } d.open = !!o; d.dir = o === 3 ? -1 : 1; d.anim = o ? 1 : 0; G.fac.applyDoor(d); });
       (s.boxes || []).forEach((o, i) => { const c = G.fac.containers[i]; if (!c) return; c.open = !!o; c.anim = o ? 1 : 0; c.mesh.rotation.y = c.closedRy + c.swing * c.anim; });
       (s.blasts || []).forEach((o, i) => { const d = G.fac.blasts[i]; if (!d) return; d.open = !!o; d.anim = o ? 1 : 0; G.fac.applyBlast(d); });
+      for (const p of s.paint || []) G.addPaint(p);
       if (s.nest != null && G.fac.nest) { G.fac.nest.hp = s.nest; G.fac.nest.dead = s.nest <= 0; G.fac.nest.sag = s.nest <= 0 ? 1 : 0; }
       G.ship.space.visible = false;
     } else G.enterOrbitState();
@@ -22448,6 +22764,7 @@ const G = {
     for (const p of s.pods || []) Pods.spawn(p);
     G.applyRunVisuals();
     if (s.rover) Rover.apply(s.rover);
+    if (s.term) G.EV.termScr(s.term);
     const me = G.me();
     if (me) {
       if (me.alive) G.spawnInShip(me, G.localId);
@@ -22564,6 +22881,20 @@ const G = {
   },
   EV: {
     join(e) { G.addPlayer(e.p); },
+    // someone sat down at the terminal, typed, ran something, or got up: its screen shows it to everyone
+    termScr(e) {
+      G.term = { pid: e.pid ?? null, cmd: e.cmd || '', lines: e.lines || [], typing: e.typing || '', top: e.top || 0 };
+      G.ship.drawTerminal(G.term.pid == null ? null : G.term);
+      if (e.pid === G.localId && !HUD.termOpen && e.open) HUD.openTerminal();
+      else if (e.pid !== G.localId && HUD.termOpen) HUD.closeTerminal(true);
+    },
+    // (and as they type, or scroll through what came back)
+    termLive(e) {
+      if (G.term.pid == null || G.term.pid !== e.pid) return;
+      if (e.typing != null) G.term.typing = e.typing;
+      if (e.top != null) G.term.top = e.top;
+      G.ship.drawTerminal(G.term);
+    },
     leave(e) { const p = G.players.get(e.id); if (p) HUD.chat('', p.name + ' left the crew.', 'sys'); G.removePlayer(e.id); },
     peers(e) { Voice.connect(e.list); },
     run(e) { G.run = e.run; G.applyRunVisuals(); },
@@ -22675,6 +23006,8 @@ const G = {
       it.holder = null; it.pos.set(e.x, e.y, e.z); it.ry = e.ry || 0; it.inShip = !!e.inShip;
       if (e.battery != null) it.battery = e.battery; if (e.on != null) it.on = e.on;
       it.fallV = 0;
+      // (tossed: it leaves the hand and flies there, tumbling)
+      it.fly = e.toss && e.o ? { a: new THREE.Vector3(...e.o), t: 0, dur: e.toss } : null; if (it.fly) it.vis.copy(it.fly.a);
     },
     // the rover: someone takes its console (or lets go of it); someone picks it up or sets it down
     rover(e) {
@@ -22763,6 +23096,14 @@ const G = {
     eat(e) {
       if (e.pid === G.localId) { Player.ate(e.perk); return; }
       const p = G.players.get(e.pid); if (p) SFX.play(FOOD[e.type] ? FOOD[e.type].sound : 'can_open', p.rpos.clone().setY(p.rpos.y + 1.5), { vol: 0.7, ref: 2 });
+    },
+    // a puff of spray paint landing on a wall or floor (everyone sees it, and hears the can)
+    paint(e) {
+      G.addPaint(e); const at = new THREE.Vector3(e.x, e.y, e.z);
+      SFX.play('paint', at, { vol: 0.5 });
+      // a little of the mist hangs off the wall in the can's colour and drifts away
+      const c = new THREE.Color(e.c), n = new THREE.Vector3(...e.n);
+      FX.emit({ at: at.addScaledVector(n, 0.06), n: [3, 5], r: 0.08, dir: n, spread: 1.2, speed: [0.1, 0.35], grav: -0.05, drag: 2.5, life: [0.5, 0.9], size: [0.07, 0.12], grow: 2.6, color: [c.r, c.g, c.b], alpha: 0.3, fadeIn: 0.05 });
     },
     itemState(e) { const it = G.items.get(e.id); if (it) { if (e.battery != null) it.battery = e.battery; if (e.on != null) it.on = e.on; } },
     hurt(e) {
@@ -22867,6 +23208,12 @@ const G = {
       Player.addShake(Math.min(1.4, 10 / (d + 2)) * (los ? 1 : 0.5));
       if (los && d < 26) { const dir = R.camera.getWorldDirection(new THREE.Vector3()), to = pos.clone().sub(cam).normalize(); R.fx.flash = Math.max(R.fx.flash, (dir.dot(to) > 0.3 ? 1.5 : 0.45) * (1 - d / 26)); }
       if (d < 11 && me.alive) SFX.play('tinnitus', null, { vol: 0.8 * (1 - d / 11) });
+    },
+    // the extinguisher's powder: a white cone billowing out from the nozzle and hanging in the air
+    blastFx(e) {
+      const o = new THREE.Vector3(...e.o), d = new THREE.Vector3(...e.d);
+      const at = o.clone().addScaledVector(d, 0.7).setY(o.y - 0.25);
+      FX.emit({ at, n: [22, 28], r: 0.06, dir: d, spread: 0.32, speed: [4, 8], grav: 0.4, drag: 2.6, life: [1.1, 2.2], size: [0.18, 0.3], grow: 5, color: [0.9, 0.9, 0.88], alpha: 0.45, fadeIn: 0.03 });
     },
     stunFx(e) {
       const pos = new THREE.Vector3(e.x, e.y, e.z);
@@ -23020,12 +23367,45 @@ const G = {
         break;
       }
       case 'throw': G.hostThrow(pid, r); break;
+      case 'paint': {
+        // each puff takes a little out of the can; the mark goes where the sprayer saw the surface, within arm's reach of it
+        const it = G.items.get(r.item); if (!it || it.holder !== pid || !ITEMS[it.type].paint || it.battery <= 0 || !G.round) return;
+        const at = new THREE.Vector3(r.x, r.y, r.z); if (at.distanceTo(p.pos) > 4.5) return;
+        G.emit({ e: 'itemState', id: it.id, battery: Math.max(0, it.battery - 1 / 90) });
+        G.emit({ e: 'paint', x: +r.x.toFixed(3), y: +r.y.toFixed(3), z: +r.z.toFixed(3), n: r.n.map((v) => +v.toFixed(3)), c: sprayCol(it.id), s: (Math.random() * 1000) | 0 });
+        break;
+      }
+      case 'toss': {
+        // a lit chem light thrown underarm: it lands where the arc comes down and lies there glowing
+        const it = G.items.get(r.item); if (!it || it.holder !== pid || !ITEMS[it.type].chem || G.playerAboard(p)) return;
+        const end = G.throwPath(p, r.o, r.d, 8);
+        G.emit({ e: 'drop', item: it.id, x: end.pos.x, y: end.pos.y - 0.04, z: end.pos.z, ry: Math.random() * TAU, inShip: false, battery: it.battery, on: it.on, toss: clamp(end.t, 0.25, 1.1), o: r.o });
+        G.addNoise(end.pos, 4, p.zone, pid, 'item');
+        break;
+      }
       case 'noise': {
         const it = G.items.get(r.item); if (!it || it.holder !== pid) return;
         const d = ITEMS[it.type]; if (!d.noise) return;
         const pos = p.pos.clone().setY(p.pos.y + 1.2);
+        // an extinguisher with anything left in it blasts a cloud of powder where it's aimed: whatever is caught close in
+        // front is blinded and reels for a moment. Empty, it only coughs.
+        if (d.blast && it.battery <= 0.01) { G.emitSound('click', pos, { vol: 0.6 }); break; }
         G.emitSound(d.noise, pos, { vol: 1.3, ref: 4 });
         G.addNoise(pos, d.noiseR || 20, p.zone, pid, 'item');
+        if (d.blast && Array.isArray(r.o) && Array.isArray(r.d)) {
+          const o = new THREE.Vector3(...r.o), dir = new THREE.Vector3(...r.d).normalize();
+          if (!isFinite(o.x + dir.x) || o.distanceTo(pos) > 1.5) break;
+          G.emit({ e: 'itemState', id: it.id, battery: Math.max(0, it.battery - 1 / d.blast) });
+          G.emit({ e: 'blastFx', o: [o.x, o.y, o.z], d: [dir.x, dir.y, dir.z] });
+          for (const m of G.monsters.values()) {
+            if (m.dead || m.def.zone !== p.zone) continue;
+            const to = m.pos.clone().setY(m.pos.y + 0.6).sub(o), dist = to.length();
+            if (dist > 6 || to.normalize().dot(dir) < 0.8) continue;
+            if (p.zone === 'in' && !G.fac.los(o.x, o.z, m.pos.x, m.pos.z, true)) continue;
+            m.stun = Math.max(m.stun || 0, 2.6 - dist * 0.2);
+            if (m.type === 'leech' && m.state === 'attached' && dist < 2.5) m.detach();
+          }
+        }
         break;
       }
       case 'door': {
@@ -23033,6 +23413,8 @@ const G = {
         if (Math.hypot(d.x - at.x, d.z - at.z) > 4.5) return;
         if (G.now - (d.lastT || 0) < 350) return;
         d.lastT = G.now;
+        // wedged: it gives a thump against the rubber and stays as it is
+        if (G.doorWedge(d)) { G.emitSound('thud', new THREE.Vector3(d.x, d.y + 1, d.z), { vol: 0.6 }); return; }
         const dir = G.doorDirFrom(d, at), fac = G.fac, by = new THREE.Vector3(d.x, d.y + 1, d.z);
         // opening, the handle goes down and the latch clicks back first; a moment later the door swings
         if (!d.open) {
@@ -23081,7 +23463,18 @@ const G = {
         else if (G.mode === 'site') G.hostDepart('lever');
         break;
       }
-      case 'term': G.hostTerminal(pid, String(r.cmd || '').slice(0, 60)); break;
+      case 'term': if (G.term.pid == null || G.term.pid === pid) G.hostTerminal(pid, String(r.cmd || '').slice(0, 60)); break;
+      // (the terminal takes one at a time: whoever's at it has it until they get up)
+      case 'termOpen': {
+        if (!p.alive || p.zone !== 'out' || at.distanceTo(G.ship.termPos) > 3) return;
+        if (G.term.pid != null && G.term.pid !== pid) return;
+        G.emit({ e: 'termScr', pid, open: true, cmd: '', lines: [], typing: '' });
+        break;
+      }
+      case 'termClose': if (G.term.pid === pid) G.emit({ e: 'termScr', pid: null }); break;
+      case 'termType': if (G.term.pid === pid) G.emit({ e: 'termLive', pid, typing: String(r.text || '').slice(0, 40) }); break;
+      case 'termScroll': if (G.term.pid === pid) G.emit({ e: 'termLive', pid, top: clamp(r.top | 0, 0, Math.max(0, G.term.lines.length - 1)) }); break;
+      case 'termHome': if (G.term.pid === pid) G.emit({ e: 'termScr', pid, cmd: '', lines: [], typing: '' }); break;
       // (a line starting with / is a command, not something said out loud)
       case 'chat': if (String(r.text || '').startsWith('/')) Bots.command(pid, String(r.text).slice(0, 60)); else G.emit({ e: 'chat', pid, text: String(r.text || '').slice(0, 120), radio: !!r.radio && p.alive && G.hasItem(pid, 'walkie') }); break;
       case 'struggle': {
@@ -23156,7 +23549,7 @@ const G = {
         break;
       }
       case 'charge': {
-        const it = G.items.get(r.item); if (!it || it.holder !== pid || !ITEMS[it.type].battery) return;
+        const it = G.items.get(r.item); if (!it || it.holder !== pid || !ITEMS[it.type].battery || ITEMS[it.type].chem || ITEMS[it.type].paint) return;
         // it takes a while: the charger's lamps fill one by one as the cell takes the charge, a sixth at a time, and
         // it's only full once the last is lit (put it away or walk off and it keeps what it got); one thing at a time
         const now = performance.now() / 1000; if (G.charging && now - G.charging.at < 3) return;
@@ -23368,14 +23761,32 @@ const G = {
   },
   // doors swing away from whoever pushes them: +1 into the room, -1 into the corridor
   doorDirFrom(d, p) { return (p.x - d.x) * d.nx + (p.z - d.z) * d.nz > 0 ? -1 : 1; },
+  // a door wedge lying in a doorway (set down on the floor within a step of its middle) holds the door as it is
+  doorWedge(d) {
+    if (!d || d.broken) return null;
+    for (const it of G.items.values()) if (ITEMS[it.type].wedge && it.holder == null && it.basket == null && Math.abs(it.pos.y - d.y) < 1 && Math.hypot(it.pos.x - d.x, it.pos.z - d.z) < 0.95) return it;
+    return null;
+  },
   monsterOpenDoor(m, door, bash) {
     if (door.open || G.now - (door.lastT || 0) < 600) return;
     door.lastT = G.now;
+    // wedged shut: it shoulders the door, and the wedge gives a little each time until it skids out across the floor
+    const w = G.doorWedge(door);
+    if (w) {
+      const by = new THREE.Vector3(door.x, door.y + 1, door.z);
+      G.emitSound('door_slam', by, { vol: 0.8 }); G.addNoise(by, 14, 'in', null, 'bang', m && m.id);
+      if ((door.shoved = (door.shoved || 0) + 1) < 5) return;
+      door.shoved = 0;
+      const s = G.doorDirFrom(door, m.pos), f = G.fac;
+      let x = w.pos.x + door.nx * s * 1.4, z = w.pos.z + door.nz * s * 1.4;
+      if (!f.floorAt(f.ti(x), f.tj(z))) { x = w.pos.x + door.nx * s * 0.9; z = w.pos.z + door.nz * s * 0.9; }
+      G.emit({ e: 'drop', item: w.id, x, y: f.floorY(x, z, w.pos.y), z, ry: Math.random() * TAU, inShip: false, toss: 0.35, o: [w.pos.x, w.pos.y + 0.05, w.pos.z] });
+    }
     G.emit({ e: 'door', id: door.id, open: true, bash: !!bash, dir: G.doorDirFrom(door, m.pos) });
   },
   // a creature brushing past an open door's leaf (not the doorway it's going through) knocks it shut behind it
   monsterShoveDoor(m, door) {
-    if (!door.open || door.broken || door.latch || G.now - (door.lastT || 0) < 600) return;
+    if (!door.open || door.broken || door.latch || G.now - (door.lastT || 0) < 600 || G.doorWedge(door)) return;
     door.lastT = G.now;
     G.emit({ e: 'door', id: door.id, open: false, dir: door.dir });
   },
@@ -23429,18 +23840,7 @@ const G = {
   hostThrow(pid, r) {
     const p = G.players.get(pid); const it = G.items.get(r.item);
     if (!p || !it || it.holder !== pid || (it.type !== 'stun' && it.type !== 'bomb')) return;
-    const pos = new THREE.Vector3(...r.o), vel = new THREE.Vector3(...r.d).normalize().multiplyScalar(it.type === 'bomb' ? 11 : 13); vel.y += 2.5;
-    const from = pos.clone();
-    for (let i = 0; i < 150; i++) {
-      const prev = pos.clone();
-      pos.addScaledVector(vel, 0.02); vel.y -= 20 * 0.02;
-      if (p.zone === 'in' && G.fac) {
-        if (!G.fac.floorAt(G.fac.ti(pos.x), G.fac.tj(pos.z)) || !G.fac.los(prev.x, prev.z, pos.x, pos.z)) { pos.copy(prev); vel.set(0, vel.y, 0); }
-        const ceil = G.fac.ceilY(pos.x, pos.z, pos.y) - 0.1; if (pos.y > ceil) { pos.y = ceil; vel.y = -Math.abs(vel.y) * 0.3; }
-      }
-      const gnd = p.zone === 'in' ? G.fac.floorY(pos.x, pos.z, pos.y) : G.groundAt(pos.x, pos.z);
-      if (pos.y <= gnd + 0.05) { pos.y = gnd + 0.05; break; }
-    }
+    const from = new THREE.Vector3(...r.o), pos = G.throwPath(p, r.o, r.d, it.type === 'bomb' ? 11 : 13).pos;
     G.emit({ e: 'itemDel', id: it.id });
     const bomb = it.type === 'bomb';
     G.emit({ e: 'throwFx', from: [from.x, from.y, from.z], to: [pos.x, pos.y, pos.z], dur: 0.7, type: it.type, bomb: bomb ? it.id : null });
@@ -23456,6 +23856,63 @@ const G = {
         if (d < 10 && (zone !== 'in' || G.fac.los(at.x, at.z, m.pos.x, m.pos.z, true))) { m.stun = 5.5; if (m.type === 'leech' && m.state === 'attached') m.detach(); }
       }
     } });
+  },
+  // ======================= spray paint =======================
+  // Each puff is a soft-edged splat laid flat on the surface it hit, a touch glossy and bright enough to pick out in a
+  // flashlight beam. They stay until the ship leaves the site; the newest few hundred are kept.
+  paints: [], paintGroup: null, paintMats: {},
+  addPaint(e) {
+    if (!G.paintGroup) { G.paintGroup = new THREE.Group(); G.paintGroup.name = 'paint'; R.scene.add(G.paintGroup); }
+    if (!G.paintGeo) {
+      G.paintGeo = new THREE.PlaneGeometry(1, 1);
+      // the splat: a dense middle feathering out, with spatter round its edge
+      const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+      const g = x.createRadialGradient(64, 64, 4, 64, 64, 46); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.55, 'rgba(255,255,255,0.85)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = g; x.fillRect(0, 0, 128, 128); x.fillStyle = '#fff';
+      for (let i = 0; i < 70; i++) { const a = Math.random() * TAU, d = 24 + Math.random() * 38, r = 0.6 + Math.random() * 1.8; x.globalAlpha = 0.4 + Math.random() * 0.6; x.beginPath(); x.arc(64 + Math.cos(a) * d, 64 + Math.sin(a) * d, r, 0, TAU); x.fill(); }
+      G.paintTex = new THREE.CanvasTexture(c); G.paintTex.colorSpace = THREE.SRGBColorSpace;
+    }
+    const mat = G.paintMats[e.c] || (G.paintMats[e.c] = new THREE.MeshStandardMaterial({ color: e.c, map: G.paintTex, emissive: e.c, emissiveMap: G.paintTex, emissiveIntensity: 0.12, roughness: 0.55, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
+    const m = new THREE.Mesh(G.paintGeo, mat), n = new THREE.Vector3(...e.n).normalize();
+    m.position.set(e.x, e.y, e.z).addScaledVector(n, 0.006);
+    m.lookAt(m.position.x + n.x, m.position.y + n.y, m.position.z + n.z); m.rotateZ((e.s % 360) * (Math.PI / 180));
+    m.scale.setScalar(0.24 + (e.s % 7) * 0.012); m.renderOrder = 1;
+    G.paintGroup.add(m); G.paints.push(e);
+    if (G.paints.length > 600) { G.paints.shift(); G.paintGroup.remove(G.paintGroup.children[0]); }
+  },
+  clearPaint() { if (G.paintGroup) G.paintGroup.clear(); G.paints = []; },
+  // what spray paint from the eye would land on, within arm's reach: the facility's walls and floors inside, the
+  // ground and buildings outside (not people, things, or anything see-through)
+  paintHit(eye, dir, zone) {
+    const grp = zone === 'in' ? G.fac && G.fac.group : G.ext && G.ext.group; if (!grp) return null;
+    // which floors are shown is set per view (a crew cam may have drawn last), so show them as from this eye
+    if (zone === 'in') G.fac.showFor(eye);
+    const rc = G._paintRay || (G._paintRay = new THREE.Raycaster()); rc.set(eye, dir); rc.far = 2.6; rc.camera = R.camera;
+    for (const h of rc.intersectObject(grp, true)) {
+      const o = h.object, mt = Array.isArray(o.material) ? o.material[0] : o.material;
+      if (!o.isMesh || o.isInstancedMesh || !h.face || (mt && (mt.transparent || mt.alphaTest > 0))) continue;
+      let vis = true; for (let q = o; q; q = q.parent) if (!q.visible) { vis = false; break; } if (!vis) continue;
+      const n = h.face.normal.clone().transformDirection(o.matrixWorld); if (n.dot(dir) > 0) n.negate();
+      return { p: h.point, n };
+    }
+    return null;
+  },
+  // where something thrown from the eye comes down: it flies off walls and ceilings inside, and stops on the floor or
+  // ground (t: how long it was in the air)
+  throwPath(p, o, d, speed) {
+    const pos = new THREE.Vector3(...o), vel = new THREE.Vector3(...d).normalize().multiplyScalar(speed); vel.y += 2.5;
+    let i = 0;
+    for (; i < 150; i++) {
+      const prev = pos.clone();
+      pos.addScaledVector(vel, 0.02); vel.y -= 20 * 0.02;
+      if (p.zone === 'in' && G.fac) {
+        if (!G.fac.floorAt(G.fac.ti(pos.x), G.fac.tj(pos.z)) || !G.fac.los(prev.x, prev.z, pos.x, pos.z)) { pos.copy(prev); vel.set(0, vel.y, 0); }
+        const ceil = G.fac.ceilY(pos.x, pos.z, pos.y) - 0.1; if (pos.y > ceil) { pos.y = ceil; vel.y = -Math.abs(vel.y) * 0.3; }
+      }
+      const gnd = p.zone === 'in' ? G.fac.floorY(pos.x, pos.z, pos.y) : G.groundAt(pos.x, pos.z);
+      if (pos.y <= gnd + 0.05) { pos.y = gnd + 0.05; break; }
+    }
+    return { pos, t: i * 0.02 };
   },
   // a lit charge burns down wherever it is (in a hand, dropped, or where it was thrown) and then goes off
   tickBombs(dt) {
@@ -23913,6 +24370,9 @@ const G = {
     if (deaths.length && grade === 'S') grade = 'A';
     // (got away with it on its way in: it comes down while we watch from orbit, half a minute or so after we're up)
     if (r.doom && !r.lost) run.doom = { site: r.site, t: Math.max(25, (r.doom.at - r.time) * SEC_PER_MIN) };
+    // the ship's log keeps a line for every day landed: where, what came home of what was there, the grade, who was lost
+    (run.log || (run.log = [])).push({ d: run.day - 1, site: site.name, got: collected - lost, of: r.total, grade, lost: deaths.map((d) => d.name) });
+    if (run.log.length > 30) run.log.shift();
     const summary = { site: site.name, day: run.day - 1, collected: collected - lost, count: allDead ? 0 : collectedItems.length, total: r.total, lost, fine, deaths, allDead, grade, daysLeft: run.daysLeft };
     G.emit({ e: 'orbit', summary, run, keep });
   },
@@ -23946,6 +24406,7 @@ const G = {
         L('COMMANDS', 'hi');
         L('  STORE            - tools & ship upgrades', '', 'store');
         L('  BUY <ITEM> [N]   - purchase (delivered to ship)', '', 'store');
+        L('  INFO <ITEM>      - what a tool or upgrade does', '', 'store');
         L('  SITES            - list salvage sites', '', 'sites');
         L('  ROUTE <SITE>     - plot a course (then pull the JUMP lever)', '', 'sites');
         L('  SELL             - sell all scrap aboard (in orbit)', '', 'sell');
@@ -23953,6 +24414,7 @@ const G = {
         L('  QUOTA            - profit quota status', '', 'quota');
         L('  BESTIARY         - creature notes', '', 'bestiary');
         L('  CREW             - crew status', '', 'crew');
+        L('  LOG              - the ship\'s log: days past', '', 'log');
         L('  <CODE>           - raise / drop a blast door');
         L('  CLEAR / EXIT', 'dim');
         break;
@@ -23968,9 +24430,11 @@ const G = {
       }
       case 'info': {
         const q = norm(parts.slice(1).join(''));
+        // (INFO on its own named nothing: it used to answer with the first thing in the store)
+        if (!q) { L('INFO ON WHAT? Try STORE.', 'bad'); break; }
         const tool = SHOP_TOOLS.find((k) => k === q || norm(ITEMS[k].name).startsWith(q) || k.startsWith(q));
         const up = Object.keys(UPGRADES).find((k) => k === q || norm(UPGRADES[k].name).startsWith(q) || k.startsWith(q));
-        if (tool) { L(ITEMS[tool].name.toUpperCase() + '  —  $' + ITEMS[tool].price, 'hi'); L(ITEMS[tool].desc); L('Weight: ' + ITEMS[tool].weight + ' kg' + (ITEMS[tool].battery ? '   ·   battery powered' : '')); out.push({ segs: [{ t: '[ BUY ONE ]', cmd: 'buy ' + tool, c: 'btn' }, { t: '   ' }, { t: '[ BACK TO STORE ]', cmd: 'store', c: 'btn dim' }] }); }
+        if (tool) { L(ITEMS[tool].name.toUpperCase() + '  —  $' + ITEMS[tool].price, 'hi'); L(ITEMS[tool].desc); L('Weight: ' + ITEMS[tool].weight + ' kg' + (ITEMS[tool].chem ? '   ·   one use' : ITEMS[tool].paint ? '   ·   about ninety sprays' : ITEMS[tool].battery ? '   ·   battery powered' : '')); out.push({ segs: [{ t: '[ BUY ONE ]', cmd: 'buy ' + tool, c: 'btn' }, { t: '   ' }, { t: '[ BACK TO STORE ]', cmd: 'store', c: 'btn dim' }] }); }
         else if (up) { L(UPGRADES[up].name.toUpperCase() + '  —  $' + UPGRADES[up].price, 'hi'); L(UPGRADES[up].desc); out.push({ segs: [run.upgrades[up] ? { t: 'INSTALLED', c: 'dim' } : { t: '[ INSTALL ]', cmd: 'buy ' + up, c: 'btn' }, { t: '   ' }, { t: '[ BACK TO STORE ]', cmd: 'store', c: 'btn dim' }] }); }
         else L('UNKNOWN ITEM. Try STORE.', 'bad');
         break;
@@ -24010,16 +24474,16 @@ const G = {
         L('SALVAGE SITES', 'hi');
         for (const k in SITES) {
           const s = SITES[k]; if (s.bonus) continue;
-          L(`  ${s.name.padEnd(16)} RISK: ${s.risk.padEnd(8)} ${s.cost ? 'ROUTE $' + s.cost : 'FREE'}${run.route === k ? '   << HERE' : run.course === k ? '   << COURSE' : ''}`, run.route === k || run.course === k ? 'hi' : '', 'route ' + k); L('     ' + s.desc, 'dim');
+          L(`  ${s.name.padEnd(18)} RISK: ${s.risk.padEnd(8)} ${s.cost ? 'ROUTE $' + s.cost : 'FREE'}${run.route === k ? '   << HERE' : run.course === k ? '   << COURSE' : ''}`, run.route === k || run.course === k ? 'hi' : '', 'route ' + k); L('     ' + s.desc, 'dim');
           // (a giant's moons, under it: open every day, a free hop from one to the next)
           if (s.giant) for (const b of BODIES[k]) { const m = SITES[b.key], here = run.route === b.key ? '   << HERE' : run.course === b.key ? '   << COURSE' : '';
-            L(`    ${m.name.padEnd(14)} RISK: ${m.risk.padEnd(8)} ${b.kind === 'rock' ? 'MOONLET' : 'MOON'}${here}`, here ? 'hi' : '', 'route ' + b.key); L('       ' + m.desc + ' NO AIR, LIGHT GRAVITY.', 'dim'); }
+            L(`    ${m.name.padEnd(16)} RISK: ${m.risk.padEnd(8)} ${b.kind === 'rock' ? 'MOONLET' : 'MOON'}${here}`, here ? 'hi' : '', 'route ' + b.key); L('       ' + m.desc + ' NO AIR, LIGHT GRAVITY.', 'dim'); }
         }
         // (and today's beacon, if one of the bodies round here is showing one)
         { const sig = G.signal(run);
           if (sig) { const s = SITES[sig], home = SITES[s.bonus];
             L(''); L('BEACON  ·  TODAY ONLY', 'hi');
-            L(`  ${s.name.padEnd(16)} RISK: ${s.risk.padEnd(8)} BONUS${run.route === sig ? '   << HERE' : run.course === sig ? '   << COURSE' : ''}`, run.route === sig || run.course === sig ? 'hi' : '', 'route ' + sig);
+            L(`  ${s.name.padEnd(18)} RISK: ${s.risk.padEnd(8)} BONUS${run.route === sig ? '   << HERE' : run.course === sig ? '   << COURSE' : ''}`, run.route === sig || run.course === sig ? 'hi' : '', 'route ' + sig);
             L(`     ${s.biome === 'rock' ? 'A rock' : 'The moon'} off ${home.name}: a short hop from there. ${s.desc}`, 'dim');
             L('     NO AIR, LIGHT GRAVITY', 'dim');
           } }
@@ -24077,6 +24541,18 @@ const G = {
         else { L('FIELD NOTES (compiled from recovered body cams)', 'hi'); for (const m in MON_DEFS) L('  ' + MON_DEFS[m].name, '', 'bestiary ' + m); }
         break;
       }
+      case 'log': {
+        const log = run.log || [];
+        L('SHIP\'S LOG', 'hi');
+        if (!log.length) { L('  No days logged yet. Land somewhere.', 'dim'); break; }
+        for (const e of log.slice(-12)) {
+          L(`  DAY ${String(e.d).padEnd(3)} ${e.site.toUpperCase().slice(0, 16).padEnd(17)} $${String(e.got).padEnd(5)} OF $${String(e.of).padEnd(5)} ${e.grade}`, e.grade === 'F' ? 'bad' : '');
+          if (e.lost.length) L(`           LOST: ${e.lost.join(', ').toUpperCase().slice(0, 40)}`, 'bad');
+        }
+        if (log.length > 12) L(`  (${log.length - 12} earlier days not shown)`, 'dim');
+        L(`  BROUGHT HOME: $${run.collected || 0}   SOLD: $${run.totalSold || 0}   CREW LOST: ${run.deaths || 0}`);
+        break;
+      }
       case 'crew':
         for (const p of G.players.values()) L(`  ${p.name.padEnd(16)} ${p.alive ? (p.zone === 'in' ? 'INSIDE FACILITY' : G.inShip(p) ? 'ABOARD' : 'OUTSIDE') : 'NO LIFE SIGNS'}`, p.alive ? '' : 'bad');
         break;
@@ -24094,6 +24570,8 @@ const G = {
       }
     }
     G.sendTo(pid, { t: 'term', lines: out });
+    // (and on the screen itself, all of it, for whoever's looking over their shoulder; it follows their scrolling)
+    if (G.term.pid === pid) G.emit({ e: 'termScr', pid, cmd: cmd.slice(0, 30), lines: out.slice(0, 120), typing: '' });
   },
   // whoever was at the rover's console lets go of it; whoever was carrying it drops it where they stand
   hostRoverRelease(p) {
@@ -24113,6 +24591,8 @@ const G = {
     G.emit({ e: 'peers', list: [...G.players.values()].map((q) => q.peerId).filter(Boolean) });
   },
   hostTick(dt) {
+    // whoever had the terminal and has walked off, died or gone lets go of it
+    if (G.term.pid != null) { const p = G.players.get(G.term.pid); if (!p || !p.alive || p.zone !== 'out' || p.pos.distanceTo(G.ship.termPos) > 3.5) G.emit({ e: 'termScr', pid: null }); }
     // the roof hatch swings itself shut once it mayn't be open (the shutters coming down for the burn out of the air)
     if (G.ship.roofLid.open && !G.roofOpen()) G.emit({ e: 'roofLid', open: false });
     // The marsh water only slows you while you wade; over your head it drowns you
@@ -24704,7 +25184,7 @@ const G = {
       out.push({ kind: 'item', ref: it, x: it.vis.x, y: it.vis.y + (d.twoHanded ? d.tall || 0.3 : 0.12), z: it.vis.z, r: d.twoHanded ? 0.55 : 0.32, pen: it.box != null ? -0.9 : 0, label: 'Pick up ' + d.name, value: d.kind === 'scrap' ? it.value : 0 });
     }
     if (me.zone === 'in' && G.fac) {
-      for (const d of G.fac.doors) if (!d.broken && Math.hypot(d.x - me.pos.x, d.z - me.pos.z) < 3.2) out.push({ kind: 'door', ref: d, x: d.x, y: d.y + 1.2, z: d.z, r: 0.75, label: d.open ? 'Close door' : 'Open door' });
+      for (const d of G.fac.doors) if (!d.broken && Math.hypot(d.x - me.pos.x, d.z - me.pos.z) < 3.2) out.push({ kind: 'door', ref: d, x: d.x, y: d.y + 1.2, z: d.z, r: 0.75, label: G.doorWedge(d) ? (d.open ? 'Wedged open' : 'Wedged shut') : d.open ? 'Close door' : 'Open door' });
       for (const c of G.fac.containers) {
         if (Math.abs(c.x - me.pos.x) > 3 || Math.abs(c.z - me.pos.z) > 3) continue;
         const f = G.fac.containerFront(c), name = c.kind === 'locker' ? 'locker' : 'cabinet';
@@ -24719,7 +25199,7 @@ const G = {
       if (G.ext && (G.mode === 'site' || G.mode === 'leaving')) for (const o of G.ext.interact) out.push({ kind: 'enter', ref: o, x: o.x, y: o.y, z: o.z, r: o.r, label: o.which === 'fire' ? 'Enter facility (fire exit)' : 'Enter facility' });
       for (const o of G.ship.interact) {
         let label = '';
-        if (o.kind === 'terminal') label = 'Use terminal';
+        if (o.kind === 'terminal') { const u = G.term.pid != null && G.term.pid !== G.localId && G.players.get(G.term.pid); label = u ? u.name + ' is on the terminal' : 'Use terminal'; }
         if (o.kind === 'monitor') label = o.act === 'radar' ? 'Radar sweep' : o.act === 'next' ? 'Next view' : 'Previous view';
         const armed = G.now - G.leverConfirm < 4000;
         if (o.kind === 'lever' && (G.flight || G.robot || G.seq || G.mode === 'leaving' || G.mode === 'landing')) continue;
@@ -24727,7 +25207,7 @@ const G = {
         if (o.kind === 'jump') { if (G.flight || G.robot || G.seq || G.jumping) continue; label = G.mode !== 'orbit' ? 'Jump drive (only in orbit)' : G.run.course ? 'Jump to ' + SITES[G.run.course].name : 'Jump drive: no course plotted'; }
         if (o.kind === 'hatch') label = G.ship.door.open ? 'Close hatch' : 'Open hatch';
         if (o.kind === 'idoor') label = G.ship.lockCycling ? 'Locked' : G.ship.idoor.open ? 'Close door' : 'Open door';
-        if (o.kind === 'charger') { const id = me.slots[me.sel], it = id != null && G.items.get(id), busy = G.ship.chg && G.ship.chg.t != null && G.ship.chg.t < 2.4; label = busy ? 'Charging…' : it && ITEMS[it.type].battery ? 'Charge ' + ITEMS[it.type].name : 'Charging station'; }
+        if (o.kind === 'charger') { const id = me.slots[me.sel], it = id != null && G.items.get(id), busy = G.ship.chg && G.ship.chg.t != null && G.ship.chg.t < 2.4; label = busy ? 'Charging…' : it && ITEMS[it.type].battery && !ITEMS[it.type].chem && !ITEMS[it.type].paint ? 'Charge ' + ITEMS[it.type].name : 'Charging station'; }
         if (o.kind === 'rover') { if (!Rover.owned) continue; const R0 = Rover.state; label = R0.driver != null ? 'Rover in use' : R0.carrier != null ? 'Rover being carried' : G.flight || G.mode !== 'site' ? 'Rover (no signal until landed)' : 'Drive rover'; }
         // (the roof hatch: climb when its lid's open; open and shut it from below or off the deck, landed)
         const lid = G.ship.roofLid.open;
@@ -24762,7 +25242,7 @@ const G = {
         G.request({ a: 'pick', item: t.ref.id, slot });
         break;
       }
-      case 'door': G.request({ a: 'door', id: t.ref.id }); break;
+      case 'door': if (G.doorWedge(t.ref)) { HUD.toast(t.ref.open ? 'Wedged open: lift the wedge first' : 'Wedged shut: lift the wedge first'); SFX.play('thud', new THREE.Vector3(t.ref.x, t.ref.y + 1, t.ref.z), { vol: 0.5 }); break; } G.request({ a: 'door', id: t.ref.id }); break;
       case 'box': G.request({ a: 'box', id: t.ref.id }); break;
       case 'exit': {
         if (!G.ext) return;
@@ -24775,7 +25255,7 @@ const G = {
         G.teleport('in', ex.spawn.x, FAC_Y0, ex.spawn.z, ex.spawn.yaw);
         break;
       }
-      case 'terminal': HUD.openTerminal(); break;
+      case 'terminal': if (G.term.pid == null || G.term.pid === G.localId) G.request({ a: 'termOpen' }); break;
       case 'monitor': SFX.play('click', new THREE.Vector3(t.ref.x, t.ref.y, t.ref.z), { vol: 0.8 }); G.request({ a: 'monitor', act: t.ref.act }); break;
       case 'seat': Player.sit(t.ref); break;
       case 'idoor': G.request({ a: 'idoor' }); break;
@@ -24803,7 +25283,7 @@ const G = {
       case 'basketTake': { const slot = me.slots[me.sel] == null ? me.sel : me.slots.indexOf(null); if (slot >= 0) G.request({ a: 'basketTake', item: t.ref, slot }); break; }
       case 'charger': {
         const id = me.slots[me.sel], it = id != null && G.items.get(id);
-        if (it && ITEMS[it.type].battery) G.request({ a: 'charge', item: id }); else HUD.toast('Nothing to charge');
+        if (it && ITEMS[it.type].chem) HUD.toast('A chem light can\'t be recharged'); else if (it && ITEMS[it.type].paint) HUD.toast('Nothing to charge'); else if (it && ITEMS[it.type].battery) G.request({ a: 'charge', item: id }); else HUD.toast('Nothing to charge');
         break;
       }
       default: break;
@@ -25146,7 +25626,9 @@ const G = {
       // the distance as the ship brakes into orbit round it; the mouth behind shrinks away to nothing
       const J = JUMP, t = s.t, H = S.holeU, A = HOLE.a;
       // (first, a snapshot of the sky as it stands, for the mouth to bend; through it, the sky we're bound for)
-      if (!s.shot) { s.shot = true; S.holeShot = 0; S.holeFar(SITE_LOOK[s.to] || SITE_LOOK.ashgrove, s.seed, _ahead.set(1, 0, 0)); H.uMode.value = 0; H.uL.value.set(HOLE.L, 0); H.uFarMix.value = 0; }
+      // (and on the next frame, one of the world we're bound for, for the mouth to show it: farShot)
+      if (!s.shot) { s.shot = true; S.holeShot = 0; S.holeFar(s.seed); H.uMode.value = 0; H.uL.value.set(HOLE.L, 0); H.uFarMix.value = 0; H.uObj.value = 0; S.holeK = null; }
+      else if (!s.objShot) { s.objShot = true; S.holeObj = G.orbitSetup(s.to); }
       if (t < J.punch) {
         const u = t / J.punch; G.fovAdd = -5 * u * u; Player.addShake(0.05 + 0.3 * u * u);
         // a pinprick, a new star where space starts to bend; then, in a blink, the mouth, a ball as wide as a hand at
@@ -25157,6 +25639,8 @@ const G = {
         // (a little off to the right of the nose and up, clear of the windshield's middle post, till the ship swings
         // in at it)
         S.hole.visible = pin > 0; H.uK.value = 1; H.uA.value = Math.max(a, 0.02); H.uP.value.set(1, 0.06 * (1 - rush), 0.14 * (1 - rush)).setLength(D);
+        // (the world we're bound for straight through the middle of it)
+        H.uFarQ.value.setFromMatrix4(_holeM.makeRotationFromQuaternion(_holeQ.setFromUnitVectors(_holeC.copy(H.uP.value).normalize(), S.holeW)));
         H.uGlint.value = (3 + 1.5 * Math.sin(t * 37) * Math.sin(t * 23)) * pin * (1 - sstep(0.0, 0.6, open));
         if (!s.opened && open > 0) { s.opened = true; Player.addShake(0.35); }
         R.fx.warp = 0.12 * rush;
@@ -25167,13 +25651,16 @@ const G = {
           // which the far end of the throat comes to show as it comes up)
           s.punched = true; R.fx.flash = Math.max(R.fx.flash, 0.12); SFX.play('warp_in', null, { vol: 1 });
           S.inWarp = true; H.uMode.value = 1; H.uGlint.value = 0; H.uP.value.set(1, 0, 0);
-          G.jumping = false; G.applyRunVisuals(); G.jumping = true; S.arrive = 0; S.turn = 1; S.holeShot = 1;
+          G.jumping = false; G.applyRunVisuals(); G.jumping = true; S.arrive = 0; S.arriveK = S.holeK || 14; S.turn = 1; S.holeShot = 1;
         }
         // (the throat: the far end drawing away down it as the ship goes in, then the window ahead opening out as it
         // comes up, ours behind closing up, and between them the sky wound round the walls in rings that slide back
         // past)
         const u = (t - J.punch) / (J.drop - J.punch), go = sstep(0.08, 1, u), deep = sstep(0, 0.12, u);
         H.uL.value.set(lerp(HOLE.L, HOLE.Lin, deep) * (1 - go), HOLE.Lin * sstep(0, 0.9, u)); H.uFarMix.value = sstep(0.55, 0.97, u);
+        // (the world we're bound for straight down the middle at first, settling to where it really is from where we'll
+        // come out)
+        H.uFarQ.value.setFromMatrix4(_holeM.makeRotationFromQuaternion(_holeQ.setFromUnitVectors(_holeC.set(1, 0, 0), S.holeW).slerp(_holeI, sstep(0.1, 0.5, u))));
         G.fovAdd = 8 * Math.sin(Math.PI * Math.min(1, u * 1.2)); Player.addShake(0.2 + 0.1 * Math.sin(Math.PI * u));
         S.stars.material.uniforms.uFade.value = 0;
         R.fx.warp = 0.1 + 0.05 * Math.sin(t * 3.1);
@@ -25187,8 +25674,8 @@ const G = {
         const u = (t - J.drop) / (J.end - J.drop), b = t - J.drop;
         G.fovAdd = 8 * (1 - sstep(0, 0.4, b)); Player.addShake(0.25 * (1 - u));
         S.stars.material.uniforms.uFade.value = 1;
-        // (it drops out a long way off, the world small, and brakes the whole way in, the world swelling slower and
-        // slower until it fills the glass)
+        // (it drops out where the far mouth was, a long way off, the world just as it showed through it, and brakes the
+        // whole way in, the world swelling slower and slower until it fills the glass)
         S.arrive = 1 - Math.pow(1 - Math.min(1, u * 1.05), 2.2);
         // (the mouth falls away behind and shrinks to a point, its last light a star going out)
         const shut = sstep(0.15, 0.9, b), a = A * (1 - shut) * (1 + 0.04 * Math.sin(b * 9));
@@ -25288,11 +25775,14 @@ const G = {
     if (t > T0 + 7.6 && !s.done) {
       s.done = true;
       const run = s.data.run || G.run;
+      // (and the best haul the ship's log remembers)
+      const best = (run.log || []).reduce((b, e) => (e.got > 0 && (!b || e.got > b.got) ? e : b), null);
       HUD.summary(`<h2 style="color:var(--red)">TERMINATED</h2><div class="sub">The Company has ended your contract.</div>
           <div class="row"><span>Quota cycles survived</span><span>${run.cycle - 1}</span></div>
           <div class="row"><span>Days worked</span><span>${run.day - 1}</span></div>
           <div class="row"><span>Total scrap sold</span><span>$${run.totalSold || 0}</span></div>
-          <div class="row"><span>Crew deaths</span><span>${run.deaths || 0}</span></div>
+          <div class="row"><span>Crew deaths</span><span>${run.deaths || 0}</span></div>${best ? `
+          <div class="row"><span>Best day</span><span>$${best.got} at ${esc(best.site)}, day ${best.d}</span></div>` : ''}
           <div class="grade" style="color:var(--red)">X</div>`, 'RETURN TO MENU', () => G.quit());
     }
   },
@@ -25398,6 +25888,8 @@ const G = {
       R.bgSun.position.copy(sd.dir); R.bgSun.target.position.set(0, 0, 0);
       // (the sky as it stands now, for a wormhole to bend)
       if (G.ship.holeShot != null) { G.ship.skyShot(G.ship.holeShot); G.ship.holeShot = null; }
+      // (and the world it's bound for, for it to show through it; should that fail, its far sky still shows without it)
+      if (G.ship.holeObj) { const o = G.ship.holeObj; G.ship.holeObj = null; try { G.ship.farShot(o, G.orbitT); } catch (err) { console.warn('farShot', err); } }
       scene.background.set(0x000000); scene.fog.density = 0.0004; scene.fog.color.set(0x000000);
       const look = SITE_LOOK[G.run.route] || SITE_LOOK.ashgrove;
       R.hemi.intensity = 0.32; R.hemi.color.set(0x2a3448); R.hemi.groundColor.set(look.tint).multiplyScalar(0.5);

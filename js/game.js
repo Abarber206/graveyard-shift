@@ -230,7 +230,7 @@ const SEC_PER_MIN = 2;
 const SPAWN_HOME = { crawler: ['machine', 'boiler', 'storage'], roach: ['storage', 'boiler', 'machine', 'lockers'], sister: ['morgue', 'lab', 'lockers', 'office'], mannequin: ['storage', 'morgue', 'lockers', 'office'], leech: ['boiler', 'machine', 'storage'] };
 const HUNTING = new Set(['charge', 'chase', 'hunt', 'drawn', 'drag']);
 const SELL_RATE = [1.0, 0.85, 0.7, 0.5];
-const PROTO = 22;
+const PROTO = 25;
 // the ship's flights between orbit and the ground (seconds, metres)
 const FLY = {
   landDur: 12, landH: 300, landRun: 190, // powered descent: from this high, this far back along the approach
@@ -250,6 +250,7 @@ const FLY = {
 // sunUp over the ground under it; starting deep on the night side, only just up)
 const ENTRY = { turn0: 0.4, burn: 6.5, drop: 7, air: 27, white: 35, site: 35.2, hAir: 0.07, hEnd: 0.02, trip: 1.3, tripMax: 1.75, sunUp: 0.65 };
 const _shQ = new THREE.Quaternion(), _rq2b = new THREE.Quaternion(), _lampP = new THREE.Vector3(), _fxA = new THREE.Vector3(), _fxD = new THREE.Vector3(), _fxV = new THREE.Vector3(), _rainV = new THREE.Vector3(), _rainP = new THREE.Vector3(), _boltA = new THREE.Vector3();
+const _holeM = new THREE.Matrix4(), _holeQ = new THREE.Quaternion(), _holeI = new THREE.Quaternion(), _holeC = new THREE.Vector3();
 const _orange = new THREE.Color(), _ahead = new THREE.Vector3(), _air = new THREE.Color(), _smokeCol = new THREE.Color(), _peekV = new THREE.Vector3(), _noGlow = new THREE.Color(0, 0, 0), _eyeAt = new THREE.Vector3();
 // a hyperjump to another world, through a wormhole: the drive winds up and the mouth opens ahead, the ship goes in
 // (punch), comes out of the far one (drop), brakes into orbit
@@ -266,6 +267,9 @@ const G = {
   dir: { t: 20, light: 0, beat: 0 }, now: 0,
   marks: [], flight: null, fp: null, shipM: new THREE.Matrix4(), shipQ: new THREE.Quaternion(), shipMoved: false,
   simCam: new THREE.Object3D(),
+  // the ship's terminal: who's at it (one at a time), what they last ran and what came back, and what they're typing
+  // (drawn on its screen for everyone to read over their shoulder)
+  term: { pid: null, cmd: '', lines: [], typing: '', top: 0 },
 
   // ======================= setup =======================
   init() {
@@ -292,7 +296,7 @@ const G = {
     for (const it of [...G.items.values()]) G.removeItem(it.id);
     for (const p of G.players.values()) if (p.avatar) p.avatar.dispose();
     for (const c of G.corpses) c.dispose();
-    G.players.clear(); G.items.clear(); G.monsters.clear(); G.corpses = []; G.myBody = null; Bots.reset();
+    G.players.clear(); G.items.clear(); G.term = { pid: null, cmd: '', lines: [], typing: '', top: 0 }; G.monsters.clear(); G.corpses = []; G.myBody = null; Bots.reset();
     G.noises = []; G.timers = []; G.grenades = []; G.round = null; G.leechOn = null; G.seq = null; G.flicker = 0;
     G.ship.setDoor(false); G.ship.door.t = 0;
     G.flight = null; G.updateFlight(0); G.ship.setLanded(false); SFX.setThrust(0, true, 0);
@@ -424,6 +428,16 @@ const G = {
         Rover.slotPos(it.basket, it.vis); it.pos.copy(it.vis); it.fallV = 0;
         it.mesh.position.copy(it.vis); it.mesh.rotation.set(0, Rover.state.yaw + Math.PI / 2 + [0.12, -0.1, 0.3][it.basket], Rover.state.carrier != null ? 0.2 : 0, 'YXZ');
         if (G.shipMoved && G.posAboard(it.vis)) { it.mesh.position.applyMatrix4(G.shipM); it.mesh.quaternion.premultiply(G.shipQ); }
+        continue;
+      }
+      // a chem light set down (or thrown) burns on where it lies until it's spent, the same on every peer
+      const D = ITEMS[it.type];
+      if (D.chem && it.on) { it.battery = Math.max(0, it.battery - dt / D.battery); if (it.battery <= 0) it.on = false; }
+      if (it.fly) {
+        const f = it.fly; f.t += dt; const k = Math.min(1, f.t / f.dur);
+        it.vis.lerpVectors(f.a, it.pos, k); it.vis.y += Math.sin(k * Math.PI) * Math.min(1, f.a.distanceTo(it.pos) * 0.1);
+        it.mesh.position.copy(it.vis); it.mesh.rotation.set(f.t * 13, it.ry, f.t * 4);
+        if (k >= 1) { it.fly = null; it.vis.copy(it.pos); SFX.play('drop', it.pos, { vol: 0.5, mat: ITEM_MAT[it.type], w: D.weight }); }
         continue;
       }
       if (it.vis.y > it.pos.y + 0.001 || Math.abs(it.vis.x - it.pos.x) > 0.001 || Math.abs(it.vis.z - it.pos.z) > 0.001) {
@@ -560,7 +574,7 @@ const G = {
   },
   teardownSite(full) {
     G.ship.glassU.uRainK.value = 0; G.rainAt = false;
-    G.clearMarks(); Pods.clear(); G.podBusy = false; G.ship.clearSmoke(); G.mists = [];
+    G.clearMarks(); G.clearPaint(); Pods.clear(); G.podBusy = false; G.ship.clearSmoke(); G.mists = [];
     for (const m of G.monsters.values()) { R.scene.remove(m.mesh); m.dispose(); }
     G.monsters.clear();
     const disposeGroup = (g) => { if (!g) return; R.scene.remove(g); g.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); };
@@ -582,11 +596,19 @@ const G = {
     CrewCam.setView(r.mon || 0);
     for (const p of G.players.values()) { const n = r.upgrades.belt ? 5 : 4; while (p.slots.length < n) p.slots.push(null); }
     if (G.jumping) return;   // (mid-jump: the new world appears when the ship drops out)
-    const look = SITE_LOOK[r.route] || SITE_LOOK.ashgrove; G.ship.setPlanet(look.tint, look.atmo, look.airless, look.giant);
-    G.ship.setScars((r.scars || []).filter((s) => s.site === r.route));
-    // each day / destination gets its own orbit (deterministic, so every crewmate sees the same sky)
-    const oseed = (r.day * 7919 + r.cycle * 104729 + [...r.route].reduce((s, c) => s + c.charCodeAt(0) * 31, 0)) >>> 0;
-    if (G.orbitSeed !== oseed) { G.orbitSeed = oseed; G.ship.setOrbit(oseed, look, !!(SITES[r.route].bonus && SITE_LOOK[SITES[r.route].bonus].giant)); G.ship.setBodies(G.bodiesAround(r.route), ringsToday(SITES[r.route].bonus || r.route, r)); }
+    const o = G.orbitSetup(r.route), look = o.look; G.ship.setPlanet(look.tint, look.atmo, look.airless, look.giant);
+    G.ship.setScars(o.scars);
+    if (G.orbitSeed !== o.seed) { G.orbitSeed = o.seed; G.ship.setOrbit(o.seed, look, o.byGiant); G.ship.setBodies(o.bodies(), o.rings()); }
+  },
+  // what the view from orbit round a world is made of today: its look, its fresh craters, its orbit (each day and
+  // destination its own, from seed: deterministic, so every crewmate sees the same sky), what circles it and its rings
+  orbitSetup(route) {
+    const r = G.run, s = SITES[route] || SITES.ashgrove;
+    return {
+      look: SITE_LOOK[route] || SITE_LOOK.ashgrove, scars: (r.scars || []).filter((x) => x.site === route),
+      seed: (r.day * 7919 + r.cycle * 104729 + [...route].reduce((h, c) => h + c.charCodeAt(0) * 31, 0)) >>> 0,
+      byGiant: !!(s.bonus && SITE_LOOK[s.bonus].giant), bodies: () => G.bodiesAround(route), rings: () => ringsToday(s.bonus || route, r),
+    };
   },
   // the sun just peeking out past the edge of what's eclipsing it: a flare where it is on screen (k 0..1)
   sunPeek(k, dir) {
@@ -687,6 +709,7 @@ const G = {
       items: [...G.items.values()].map(G.iinfo),
       monsters: [...G.monsters.values()].map((m) => m.serialize()),
       nest: G.fac && G.fac.nest ? G.fac.nest.hp : null,
+      paint: G.paints,
       // (on the way down out of orbit, before the site's there: how far down)
       seq: G.mode === 'landing' && !G.round && G.seq && G.seq.kind === 'land' ? { t: +G.seq.t.toFixed(2), site: G.seq.site, h0: G.ship.glide ? +G.ship.glide.h0.toFixed(5) : null } : null,
       // 0 shut, 1 open into the room, 3 open into the corridor, 2 broken
@@ -699,6 +722,7 @@ const G = {
       robot: G.robot ? { t: G.robot.t, items: G.robot.items } : null,
       pods: Pods.serialize(),
       rover: Rover.owned ? Rover.serialize() : null,
+      term: G.term.pid != null ? G.term : null,
     };
   },
   applyFullState(s) {
@@ -714,6 +738,7 @@ const G = {
       s.doors.forEach((o, i) => { const d = G.fac.doors[i]; if (!d) return; if (o === 2) { G.fac.breakDoor(d); return; } d.open = !!o; d.dir = o === 3 ? -1 : 1; d.anim = o ? 1 : 0; G.fac.applyDoor(d); });
       (s.boxes || []).forEach((o, i) => { const c = G.fac.containers[i]; if (!c) return; c.open = !!o; c.anim = o ? 1 : 0; c.mesh.rotation.y = c.closedRy + c.swing * c.anim; });
       (s.blasts || []).forEach((o, i) => { const d = G.fac.blasts[i]; if (!d) return; d.open = !!o; d.anim = o ? 1 : 0; G.fac.applyBlast(d); });
+      for (const p of s.paint || []) G.addPaint(p);
       if (s.nest != null && G.fac.nest) { G.fac.nest.hp = s.nest; G.fac.nest.dead = s.nest <= 0; G.fac.nest.sag = s.nest <= 0 ? 1 : 0; }
       G.ship.space.visible = false;
     } else G.enterOrbitState();
@@ -737,6 +762,7 @@ const G = {
     for (const p of s.pods || []) Pods.spawn(p);
     G.applyRunVisuals();
     if (s.rover) Rover.apply(s.rover);
+    if (s.term) G.EV.termScr(s.term);
     const me = G.me();
     if (me) {
       if (me.alive) G.spawnInShip(me, G.localId);
@@ -853,6 +879,20 @@ const G = {
   },
   EV: {
     join(e) { G.addPlayer(e.p); },
+    // someone sat down at the terminal, typed, ran something, or got up: its screen shows it to everyone
+    termScr(e) {
+      G.term = { pid: e.pid ?? null, cmd: e.cmd || '', lines: e.lines || [], typing: e.typing || '', top: e.top || 0 };
+      G.ship.drawTerminal(G.term.pid == null ? null : G.term);
+      if (e.pid === G.localId && !HUD.termOpen && e.open) HUD.openTerminal();
+      else if (e.pid !== G.localId && HUD.termOpen) HUD.closeTerminal(true);
+    },
+    // (and as they type, or scroll through what came back)
+    termLive(e) {
+      if (G.term.pid == null || G.term.pid !== e.pid) return;
+      if (e.typing != null) G.term.typing = e.typing;
+      if (e.top != null) G.term.top = e.top;
+      G.ship.drawTerminal(G.term);
+    },
     leave(e) { const p = G.players.get(e.id); if (p) HUD.chat('', p.name + ' left the crew.', 'sys'); G.removePlayer(e.id); },
     peers(e) { Voice.connect(e.list); },
     run(e) { G.run = e.run; G.applyRunVisuals(); },
@@ -964,6 +1004,8 @@ const G = {
       it.holder = null; it.pos.set(e.x, e.y, e.z); it.ry = e.ry || 0; it.inShip = !!e.inShip;
       if (e.battery != null) it.battery = e.battery; if (e.on != null) it.on = e.on;
       it.fallV = 0;
+      // (tossed: it leaves the hand and flies there, tumbling)
+      it.fly = e.toss && e.o ? { a: new THREE.Vector3(...e.o), t: 0, dur: e.toss } : null; if (it.fly) it.vis.copy(it.fly.a);
     },
     // the rover: someone takes its console (or lets go of it); someone picks it up or sets it down
     rover(e) {
@@ -1052,6 +1094,14 @@ const G = {
     eat(e) {
       if (e.pid === G.localId) { Player.ate(e.perk); return; }
       const p = G.players.get(e.pid); if (p) SFX.play(FOOD[e.type] ? FOOD[e.type].sound : 'can_open', p.rpos.clone().setY(p.rpos.y + 1.5), { vol: 0.7, ref: 2 });
+    },
+    // a puff of spray paint landing on a wall or floor (everyone sees it, and hears the can)
+    paint(e) {
+      G.addPaint(e); const at = new THREE.Vector3(e.x, e.y, e.z);
+      SFX.play('paint', at, { vol: 0.5 });
+      // a little of the mist hangs off the wall in the can's colour and drifts away
+      const c = new THREE.Color(e.c), n = new THREE.Vector3(...e.n);
+      FX.emit({ at: at.addScaledVector(n, 0.06), n: [3, 5], r: 0.08, dir: n, spread: 1.2, speed: [0.1, 0.35], grav: -0.05, drag: 2.5, life: [0.5, 0.9], size: [0.07, 0.12], grow: 2.6, color: [c.r, c.g, c.b], alpha: 0.3, fadeIn: 0.05 });
     },
     itemState(e) { const it = G.items.get(e.id); if (it) { if (e.battery != null) it.battery = e.battery; if (e.on != null) it.on = e.on; } },
     hurt(e) {
@@ -1156,6 +1206,12 @@ const G = {
       Player.addShake(Math.min(1.4, 10 / (d + 2)) * (los ? 1 : 0.5));
       if (los && d < 26) { const dir = R.camera.getWorldDirection(new THREE.Vector3()), to = pos.clone().sub(cam).normalize(); R.fx.flash = Math.max(R.fx.flash, (dir.dot(to) > 0.3 ? 1.5 : 0.45) * (1 - d / 26)); }
       if (d < 11 && me.alive) SFX.play('tinnitus', null, { vol: 0.8 * (1 - d / 11) });
+    },
+    // the extinguisher's powder: a white cone billowing out from the nozzle and hanging in the air
+    blastFx(e) {
+      const o = new THREE.Vector3(...e.o), d = new THREE.Vector3(...e.d);
+      const at = o.clone().addScaledVector(d, 0.7).setY(o.y - 0.25);
+      FX.emit({ at, n: [22, 28], r: 0.06, dir: d, spread: 0.32, speed: [4, 8], grav: 0.4, drag: 2.6, life: [1.1, 2.2], size: [0.18, 0.3], grow: 5, color: [0.9, 0.9, 0.88], alpha: 0.45, fadeIn: 0.03 });
     },
     stunFx(e) {
       const pos = new THREE.Vector3(e.x, e.y, e.z);
@@ -1309,12 +1365,45 @@ const G = {
         break;
       }
       case 'throw': G.hostThrow(pid, r); break;
+      case 'paint': {
+        // each puff takes a little out of the can; the mark goes where the sprayer saw the surface, within arm's reach of it
+        const it = G.items.get(r.item); if (!it || it.holder !== pid || !ITEMS[it.type].paint || it.battery <= 0 || !G.round) return;
+        const at = new THREE.Vector3(r.x, r.y, r.z); if (at.distanceTo(p.pos) > 4.5) return;
+        G.emit({ e: 'itemState', id: it.id, battery: Math.max(0, it.battery - 1 / 90) });
+        G.emit({ e: 'paint', x: +r.x.toFixed(3), y: +r.y.toFixed(3), z: +r.z.toFixed(3), n: r.n.map((v) => +v.toFixed(3)), c: sprayCol(it.id), s: (Math.random() * 1000) | 0 });
+        break;
+      }
+      case 'toss': {
+        // a lit chem light thrown underarm: it lands where the arc comes down and lies there glowing
+        const it = G.items.get(r.item); if (!it || it.holder !== pid || !ITEMS[it.type].chem || G.playerAboard(p)) return;
+        const end = G.throwPath(p, r.o, r.d, 8);
+        G.emit({ e: 'drop', item: it.id, x: end.pos.x, y: end.pos.y - 0.04, z: end.pos.z, ry: Math.random() * TAU, inShip: false, battery: it.battery, on: it.on, toss: clamp(end.t, 0.25, 1.1), o: r.o });
+        G.addNoise(end.pos, 4, p.zone, pid, 'item');
+        break;
+      }
       case 'noise': {
         const it = G.items.get(r.item); if (!it || it.holder !== pid) return;
         const d = ITEMS[it.type]; if (!d.noise) return;
         const pos = p.pos.clone().setY(p.pos.y + 1.2);
+        // an extinguisher with anything left in it blasts a cloud of powder where it's aimed: whatever is caught close in
+        // front is blinded and reels for a moment. Empty, it only coughs.
+        if (d.blast && it.battery <= 0.01) { G.emitSound('click', pos, { vol: 0.6 }); break; }
         G.emitSound(d.noise, pos, { vol: 1.3, ref: 4 });
         G.addNoise(pos, d.noiseR || 20, p.zone, pid, 'item');
+        if (d.blast && Array.isArray(r.o) && Array.isArray(r.d)) {
+          const o = new THREE.Vector3(...r.o), dir = new THREE.Vector3(...r.d).normalize();
+          if (!isFinite(o.x + dir.x) || o.distanceTo(pos) > 1.5) break;
+          G.emit({ e: 'itemState', id: it.id, battery: Math.max(0, it.battery - 1 / d.blast) });
+          G.emit({ e: 'blastFx', o: [o.x, o.y, o.z], d: [dir.x, dir.y, dir.z] });
+          for (const m of G.monsters.values()) {
+            if (m.dead || m.def.zone !== p.zone) continue;
+            const to = m.pos.clone().setY(m.pos.y + 0.6).sub(o), dist = to.length();
+            if (dist > 6 || to.normalize().dot(dir) < 0.8) continue;
+            if (p.zone === 'in' && !G.fac.los(o.x, o.z, m.pos.x, m.pos.z, true)) continue;
+            m.stun = Math.max(m.stun || 0, 2.6 - dist * 0.2);
+            if (m.type === 'leech' && m.state === 'attached' && dist < 2.5) m.detach();
+          }
+        }
         break;
       }
       case 'door': {
@@ -1322,6 +1411,8 @@ const G = {
         if (Math.hypot(d.x - at.x, d.z - at.z) > 4.5) return;
         if (G.now - (d.lastT || 0) < 350) return;
         d.lastT = G.now;
+        // wedged: it gives a thump against the rubber and stays as it is
+        if (G.doorWedge(d)) { G.emitSound('thud', new THREE.Vector3(d.x, d.y + 1, d.z), { vol: 0.6 }); return; }
         const dir = G.doorDirFrom(d, at), fac = G.fac, by = new THREE.Vector3(d.x, d.y + 1, d.z);
         // opening, the handle goes down and the latch clicks back first; a moment later the door swings
         if (!d.open) {
@@ -1370,7 +1461,18 @@ const G = {
         else if (G.mode === 'site') G.hostDepart('lever');
         break;
       }
-      case 'term': G.hostTerminal(pid, String(r.cmd || '').slice(0, 60)); break;
+      case 'term': if (G.term.pid == null || G.term.pid === pid) G.hostTerminal(pid, String(r.cmd || '').slice(0, 60)); break;
+      // (the terminal takes one at a time: whoever's at it has it until they get up)
+      case 'termOpen': {
+        if (!p.alive || p.zone !== 'out' || at.distanceTo(G.ship.termPos) > 3) return;
+        if (G.term.pid != null && G.term.pid !== pid) return;
+        G.emit({ e: 'termScr', pid, open: true, cmd: '', lines: [], typing: '' });
+        break;
+      }
+      case 'termClose': if (G.term.pid === pid) G.emit({ e: 'termScr', pid: null }); break;
+      case 'termType': if (G.term.pid === pid) G.emit({ e: 'termLive', pid, typing: String(r.text || '').slice(0, 40) }); break;
+      case 'termScroll': if (G.term.pid === pid) G.emit({ e: 'termLive', pid, top: clamp(r.top | 0, 0, Math.max(0, G.term.lines.length - 1)) }); break;
+      case 'termHome': if (G.term.pid === pid) G.emit({ e: 'termScr', pid, cmd: '', lines: [], typing: '' }); break;
       // (a line starting with / is a command, not something said out loud)
       case 'chat': if (String(r.text || '').startsWith('/')) Bots.command(pid, String(r.text).slice(0, 60)); else G.emit({ e: 'chat', pid, text: String(r.text || '').slice(0, 120), radio: !!r.radio && p.alive && G.hasItem(pid, 'walkie') }); break;
       case 'struggle': {
@@ -1445,7 +1547,7 @@ const G = {
         break;
       }
       case 'charge': {
-        const it = G.items.get(r.item); if (!it || it.holder !== pid || !ITEMS[it.type].battery) return;
+        const it = G.items.get(r.item); if (!it || it.holder !== pid || !ITEMS[it.type].battery || ITEMS[it.type].chem || ITEMS[it.type].paint) return;
         // it takes a while: the charger's lamps fill one by one as the cell takes the charge, a sixth at a time, and
         // it's only full once the last is lit (put it away or walk off and it keeps what it got); one thing at a time
         const now = performance.now() / 1000; if (G.charging && now - G.charging.at < 3) return;
@@ -1657,14 +1759,32 @@ const G = {
   },
   // doors swing away from whoever pushes them: +1 into the room, -1 into the corridor
   doorDirFrom(d, p) { return (p.x - d.x) * d.nx + (p.z - d.z) * d.nz > 0 ? -1 : 1; },
+  // a door wedge lying in a doorway (set down on the floor within a step of its middle) holds the door as it is
+  doorWedge(d) {
+    if (!d || d.broken) return null;
+    for (const it of G.items.values()) if (ITEMS[it.type].wedge && it.holder == null && it.basket == null && Math.abs(it.pos.y - d.y) < 1 && Math.hypot(it.pos.x - d.x, it.pos.z - d.z) < 0.95) return it;
+    return null;
+  },
   monsterOpenDoor(m, door, bash) {
     if (door.open || G.now - (door.lastT || 0) < 600) return;
     door.lastT = G.now;
+    // wedged shut: it shoulders the door, and the wedge gives a little each time until it skids out across the floor
+    const w = G.doorWedge(door);
+    if (w) {
+      const by = new THREE.Vector3(door.x, door.y + 1, door.z);
+      G.emitSound('door_slam', by, { vol: 0.8 }); G.addNoise(by, 14, 'in', null, 'bang', m && m.id);
+      if ((door.shoved = (door.shoved || 0) + 1) < 5) return;
+      door.shoved = 0;
+      const s = G.doorDirFrom(door, m.pos), f = G.fac;
+      let x = w.pos.x + door.nx * s * 1.4, z = w.pos.z + door.nz * s * 1.4;
+      if (!f.floorAt(f.ti(x), f.tj(z))) { x = w.pos.x + door.nx * s * 0.9; z = w.pos.z + door.nz * s * 0.9; }
+      G.emit({ e: 'drop', item: w.id, x, y: f.floorY(x, z, w.pos.y), z, ry: Math.random() * TAU, inShip: false, toss: 0.35, o: [w.pos.x, w.pos.y + 0.05, w.pos.z] });
+    }
     G.emit({ e: 'door', id: door.id, open: true, bash: !!bash, dir: G.doorDirFrom(door, m.pos) });
   },
   // a creature brushing past an open door's leaf (not the doorway it's going through) knocks it shut behind it
   monsterShoveDoor(m, door) {
-    if (!door.open || door.broken || door.latch || G.now - (door.lastT || 0) < 600) return;
+    if (!door.open || door.broken || door.latch || G.now - (door.lastT || 0) < 600 || G.doorWedge(door)) return;
     door.lastT = G.now;
     G.emit({ e: 'door', id: door.id, open: false, dir: door.dir });
   },
@@ -1718,18 +1838,7 @@ const G = {
   hostThrow(pid, r) {
     const p = G.players.get(pid); const it = G.items.get(r.item);
     if (!p || !it || it.holder !== pid || (it.type !== 'stun' && it.type !== 'bomb')) return;
-    const pos = new THREE.Vector3(...r.o), vel = new THREE.Vector3(...r.d).normalize().multiplyScalar(it.type === 'bomb' ? 11 : 13); vel.y += 2.5;
-    const from = pos.clone();
-    for (let i = 0; i < 150; i++) {
-      const prev = pos.clone();
-      pos.addScaledVector(vel, 0.02); vel.y -= 20 * 0.02;
-      if (p.zone === 'in' && G.fac) {
-        if (!G.fac.floorAt(G.fac.ti(pos.x), G.fac.tj(pos.z)) || !G.fac.los(prev.x, prev.z, pos.x, pos.z)) { pos.copy(prev); vel.set(0, vel.y, 0); }
-        const ceil = G.fac.ceilY(pos.x, pos.z, pos.y) - 0.1; if (pos.y > ceil) { pos.y = ceil; vel.y = -Math.abs(vel.y) * 0.3; }
-      }
-      const gnd = p.zone === 'in' ? G.fac.floorY(pos.x, pos.z, pos.y) : G.groundAt(pos.x, pos.z);
-      if (pos.y <= gnd + 0.05) { pos.y = gnd + 0.05; break; }
-    }
+    const from = new THREE.Vector3(...r.o), pos = G.throwPath(p, r.o, r.d, it.type === 'bomb' ? 11 : 13).pos;
     G.emit({ e: 'itemDel', id: it.id });
     const bomb = it.type === 'bomb';
     G.emit({ e: 'throwFx', from: [from.x, from.y, from.z], to: [pos.x, pos.y, pos.z], dur: 0.7, type: it.type, bomb: bomb ? it.id : null });
@@ -1745,6 +1854,63 @@ const G = {
         if (d < 10 && (zone !== 'in' || G.fac.los(at.x, at.z, m.pos.x, m.pos.z, true))) { m.stun = 5.5; if (m.type === 'leech' && m.state === 'attached') m.detach(); }
       }
     } });
+  },
+  // ======================= spray paint =======================
+  // Each puff is a soft-edged splat laid flat on the surface it hit, a touch glossy and bright enough to pick out in a
+  // flashlight beam. They stay until the ship leaves the site; the newest few hundred are kept.
+  paints: [], paintGroup: null, paintMats: {},
+  addPaint(e) {
+    if (!G.paintGroup) { G.paintGroup = new THREE.Group(); G.paintGroup.name = 'paint'; R.scene.add(G.paintGroup); }
+    if (!G.paintGeo) {
+      G.paintGeo = new THREE.PlaneGeometry(1, 1);
+      // the splat: a dense middle feathering out, with spatter round its edge
+      const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+      const g = x.createRadialGradient(64, 64, 4, 64, 64, 46); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.55, 'rgba(255,255,255,0.85)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = g; x.fillRect(0, 0, 128, 128); x.fillStyle = '#fff';
+      for (let i = 0; i < 70; i++) { const a = Math.random() * TAU, d = 24 + Math.random() * 38, r = 0.6 + Math.random() * 1.8; x.globalAlpha = 0.4 + Math.random() * 0.6; x.beginPath(); x.arc(64 + Math.cos(a) * d, 64 + Math.sin(a) * d, r, 0, TAU); x.fill(); }
+      G.paintTex = new THREE.CanvasTexture(c); G.paintTex.colorSpace = THREE.SRGBColorSpace;
+    }
+    const mat = G.paintMats[e.c] || (G.paintMats[e.c] = new THREE.MeshStandardMaterial({ color: e.c, map: G.paintTex, emissive: e.c, emissiveMap: G.paintTex, emissiveIntensity: 0.12, roughness: 0.55, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
+    const m = new THREE.Mesh(G.paintGeo, mat), n = new THREE.Vector3(...e.n).normalize();
+    m.position.set(e.x, e.y, e.z).addScaledVector(n, 0.006);
+    m.lookAt(m.position.x + n.x, m.position.y + n.y, m.position.z + n.z); m.rotateZ((e.s % 360) * (Math.PI / 180));
+    m.scale.setScalar(0.24 + (e.s % 7) * 0.012); m.renderOrder = 1;
+    G.paintGroup.add(m); G.paints.push(e);
+    if (G.paints.length > 600) { G.paints.shift(); G.paintGroup.remove(G.paintGroup.children[0]); }
+  },
+  clearPaint() { if (G.paintGroup) G.paintGroup.clear(); G.paints = []; },
+  // what spray paint from the eye would land on, within arm's reach: the facility's walls and floors inside, the
+  // ground and buildings outside (not people, things, or anything see-through)
+  paintHit(eye, dir, zone) {
+    const grp = zone === 'in' ? G.fac && G.fac.group : G.ext && G.ext.group; if (!grp) return null;
+    // which floors are shown is set per view (a crew cam may have drawn last), so show them as from this eye
+    if (zone === 'in') G.fac.showFor(eye);
+    const rc = G._paintRay || (G._paintRay = new THREE.Raycaster()); rc.set(eye, dir); rc.far = 2.6; rc.camera = R.camera;
+    for (const h of rc.intersectObject(grp, true)) {
+      const o = h.object, mt = Array.isArray(o.material) ? o.material[0] : o.material;
+      if (!o.isMesh || o.isInstancedMesh || !h.face || (mt && (mt.transparent || mt.alphaTest > 0))) continue;
+      let vis = true; for (let q = o; q; q = q.parent) if (!q.visible) { vis = false; break; } if (!vis) continue;
+      const n = h.face.normal.clone().transformDirection(o.matrixWorld); if (n.dot(dir) > 0) n.negate();
+      return { p: h.point, n };
+    }
+    return null;
+  },
+  // where something thrown from the eye comes down: it flies off walls and ceilings inside, and stops on the floor or
+  // ground (t: how long it was in the air)
+  throwPath(p, o, d, speed) {
+    const pos = new THREE.Vector3(...o), vel = new THREE.Vector3(...d).normalize().multiplyScalar(speed); vel.y += 2.5;
+    let i = 0;
+    for (; i < 150; i++) {
+      const prev = pos.clone();
+      pos.addScaledVector(vel, 0.02); vel.y -= 20 * 0.02;
+      if (p.zone === 'in' && G.fac) {
+        if (!G.fac.floorAt(G.fac.ti(pos.x), G.fac.tj(pos.z)) || !G.fac.los(prev.x, prev.z, pos.x, pos.z)) { pos.copy(prev); vel.set(0, vel.y, 0); }
+        const ceil = G.fac.ceilY(pos.x, pos.z, pos.y) - 0.1; if (pos.y > ceil) { pos.y = ceil; vel.y = -Math.abs(vel.y) * 0.3; }
+      }
+      const gnd = p.zone === 'in' ? G.fac.floorY(pos.x, pos.z, pos.y) : G.groundAt(pos.x, pos.z);
+      if (pos.y <= gnd + 0.05) { pos.y = gnd + 0.05; break; }
+    }
+    return { pos, t: i * 0.02 };
   },
   // a lit charge burns down wherever it is (in a hand, dropped, or where it was thrown) and then goes off
   tickBombs(dt) {
@@ -2202,6 +2368,9 @@ const G = {
     if (deaths.length && grade === 'S') grade = 'A';
     // (got away with it on its way in: it comes down while we watch from orbit, half a minute or so after we're up)
     if (r.doom && !r.lost) run.doom = { site: r.site, t: Math.max(25, (r.doom.at - r.time) * SEC_PER_MIN) };
+    // the ship's log keeps a line for every day landed: where, what came home of what was there, the grade, who was lost
+    (run.log || (run.log = [])).push({ d: run.day - 1, site: site.name, got: collected - lost, of: r.total, grade, lost: deaths.map((d) => d.name) });
+    if (run.log.length > 30) run.log.shift();
     const summary = { site: site.name, day: run.day - 1, collected: collected - lost, count: allDead ? 0 : collectedItems.length, total: r.total, lost, fine, deaths, allDead, grade, daysLeft: run.daysLeft };
     G.emit({ e: 'orbit', summary, run, keep });
   },
@@ -2235,6 +2404,7 @@ const G = {
         L('COMMANDS', 'hi');
         L('  STORE            - tools & ship upgrades', '', 'store');
         L('  BUY <ITEM> [N]   - purchase (delivered to ship)', '', 'store');
+        L('  INFO <ITEM>      - what a tool or upgrade does', '', 'store');
         L('  SITES            - list salvage sites', '', 'sites');
         L('  ROUTE <SITE>     - plot a course (then pull the JUMP lever)', '', 'sites');
         L('  SELL             - sell all scrap aboard (in orbit)', '', 'sell');
@@ -2242,6 +2412,7 @@ const G = {
         L('  QUOTA            - profit quota status', '', 'quota');
         L('  BESTIARY         - creature notes', '', 'bestiary');
         L('  CREW             - crew status', '', 'crew');
+        L('  LOG              - the ship\'s log: days past', '', 'log');
         L('  <CODE>           - raise / drop a blast door');
         L('  CLEAR / EXIT', 'dim');
         break;
@@ -2257,9 +2428,11 @@ const G = {
       }
       case 'info': {
         const q = norm(parts.slice(1).join(''));
+        // (INFO on its own named nothing: it used to answer with the first thing in the store)
+        if (!q) { L('INFO ON WHAT? Try STORE.', 'bad'); break; }
         const tool = SHOP_TOOLS.find((k) => k === q || norm(ITEMS[k].name).startsWith(q) || k.startsWith(q));
         const up = Object.keys(UPGRADES).find((k) => k === q || norm(UPGRADES[k].name).startsWith(q) || k.startsWith(q));
-        if (tool) { L(ITEMS[tool].name.toUpperCase() + '  —  $' + ITEMS[tool].price, 'hi'); L(ITEMS[tool].desc); L('Weight: ' + ITEMS[tool].weight + ' kg' + (ITEMS[tool].battery ? '   ·   battery powered' : '')); out.push({ segs: [{ t: '[ BUY ONE ]', cmd: 'buy ' + tool, c: 'btn' }, { t: '   ' }, { t: '[ BACK TO STORE ]', cmd: 'store', c: 'btn dim' }] }); }
+        if (tool) { L(ITEMS[tool].name.toUpperCase() + '  —  $' + ITEMS[tool].price, 'hi'); L(ITEMS[tool].desc); L('Weight: ' + ITEMS[tool].weight + ' kg' + (ITEMS[tool].chem ? '   ·   one use' : ITEMS[tool].paint ? '   ·   about ninety sprays' : ITEMS[tool].battery ? '   ·   battery powered' : '')); out.push({ segs: [{ t: '[ BUY ONE ]', cmd: 'buy ' + tool, c: 'btn' }, { t: '   ' }, { t: '[ BACK TO STORE ]', cmd: 'store', c: 'btn dim' }] }); }
         else if (up) { L(UPGRADES[up].name.toUpperCase() + '  —  $' + UPGRADES[up].price, 'hi'); L(UPGRADES[up].desc); out.push({ segs: [run.upgrades[up] ? { t: 'INSTALLED', c: 'dim' } : { t: '[ INSTALL ]', cmd: 'buy ' + up, c: 'btn' }, { t: '   ' }, { t: '[ BACK TO STORE ]', cmd: 'store', c: 'btn dim' }] }); }
         else L('UNKNOWN ITEM. Try STORE.', 'bad');
         break;
@@ -2299,16 +2472,16 @@ const G = {
         L('SALVAGE SITES', 'hi');
         for (const k in SITES) {
           const s = SITES[k]; if (s.bonus) continue;
-          L(`  ${s.name.padEnd(16)} RISK: ${s.risk.padEnd(8)} ${s.cost ? 'ROUTE $' + s.cost : 'FREE'}${run.route === k ? '   << HERE' : run.course === k ? '   << COURSE' : ''}`, run.route === k || run.course === k ? 'hi' : '', 'route ' + k); L('     ' + s.desc, 'dim');
+          L(`  ${s.name.padEnd(18)} RISK: ${s.risk.padEnd(8)} ${s.cost ? 'ROUTE $' + s.cost : 'FREE'}${run.route === k ? '   << HERE' : run.course === k ? '   << COURSE' : ''}`, run.route === k || run.course === k ? 'hi' : '', 'route ' + k); L('     ' + s.desc, 'dim');
           // (a giant's moons, under it: open every day, a free hop from one to the next)
           if (s.giant) for (const b of BODIES[k]) { const m = SITES[b.key], here = run.route === b.key ? '   << HERE' : run.course === b.key ? '   << COURSE' : '';
-            L(`    ${m.name.padEnd(14)} RISK: ${m.risk.padEnd(8)} ${b.kind === 'rock' ? 'MOONLET' : 'MOON'}${here}`, here ? 'hi' : '', 'route ' + b.key); L('       ' + m.desc + ' NO AIR, LIGHT GRAVITY.', 'dim'); }
+            L(`    ${m.name.padEnd(16)} RISK: ${m.risk.padEnd(8)} ${b.kind === 'rock' ? 'MOONLET' : 'MOON'}${here}`, here ? 'hi' : '', 'route ' + b.key); L('       ' + m.desc + ' NO AIR, LIGHT GRAVITY.', 'dim'); }
         }
         // (and today's beacon, if one of the bodies round here is showing one)
         { const sig = G.signal(run);
           if (sig) { const s = SITES[sig], home = SITES[s.bonus];
             L(''); L('BEACON  ·  TODAY ONLY', 'hi');
-            L(`  ${s.name.padEnd(16)} RISK: ${s.risk.padEnd(8)} BONUS${run.route === sig ? '   << HERE' : run.course === sig ? '   << COURSE' : ''}`, run.route === sig || run.course === sig ? 'hi' : '', 'route ' + sig);
+            L(`  ${s.name.padEnd(18)} RISK: ${s.risk.padEnd(8)} BONUS${run.route === sig ? '   << HERE' : run.course === sig ? '   << COURSE' : ''}`, run.route === sig || run.course === sig ? 'hi' : '', 'route ' + sig);
             L(`     ${s.biome === 'rock' ? 'A rock' : 'The moon'} off ${home.name}: a short hop from there. ${s.desc}`, 'dim');
             L('     NO AIR, LIGHT GRAVITY', 'dim');
           } }
@@ -2366,6 +2539,18 @@ const G = {
         else { L('FIELD NOTES (compiled from recovered body cams)', 'hi'); for (const m in MON_DEFS) L('  ' + MON_DEFS[m].name, '', 'bestiary ' + m); }
         break;
       }
+      case 'log': {
+        const log = run.log || [];
+        L('SHIP\'S LOG', 'hi');
+        if (!log.length) { L('  No days logged yet. Land somewhere.', 'dim'); break; }
+        for (const e of log.slice(-12)) {
+          L(`  DAY ${String(e.d).padEnd(3)} ${e.site.toUpperCase().slice(0, 16).padEnd(17)} $${String(e.got).padEnd(5)} OF $${String(e.of).padEnd(5)} ${e.grade}`, e.grade === 'F' ? 'bad' : '');
+          if (e.lost.length) L(`           LOST: ${e.lost.join(', ').toUpperCase().slice(0, 40)}`, 'bad');
+        }
+        if (log.length > 12) L(`  (${log.length - 12} earlier days not shown)`, 'dim');
+        L(`  BROUGHT HOME: $${run.collected || 0}   SOLD: $${run.totalSold || 0}   CREW LOST: ${run.deaths || 0}`);
+        break;
+      }
       case 'crew':
         for (const p of G.players.values()) L(`  ${p.name.padEnd(16)} ${p.alive ? (p.zone === 'in' ? 'INSIDE FACILITY' : G.inShip(p) ? 'ABOARD' : 'OUTSIDE') : 'NO LIFE SIGNS'}`, p.alive ? '' : 'bad');
         break;
@@ -2383,6 +2568,8 @@ const G = {
       }
     }
     G.sendTo(pid, { t: 'term', lines: out });
+    // (and on the screen itself, all of it, for whoever's looking over their shoulder; it follows their scrolling)
+    if (G.term.pid === pid) G.emit({ e: 'termScr', pid, cmd: cmd.slice(0, 30), lines: out.slice(0, 120), typing: '' });
   },
   // whoever was at the rover's console lets go of it; whoever was carrying it drops it where they stand
   hostRoverRelease(p) {
@@ -2402,6 +2589,8 @@ const G = {
     G.emit({ e: 'peers', list: [...G.players.values()].map((q) => q.peerId).filter(Boolean) });
   },
   hostTick(dt) {
+    // whoever had the terminal and has walked off, died or gone lets go of it
+    if (G.term.pid != null) { const p = G.players.get(G.term.pid); if (!p || !p.alive || p.zone !== 'out' || p.pos.distanceTo(G.ship.termPos) > 3.5) G.emit({ e: 'termScr', pid: null }); }
     // the roof hatch swings itself shut once it mayn't be open (the shutters coming down for the burn out of the air)
     if (G.ship.roofLid.open && !G.roofOpen()) G.emit({ e: 'roofLid', open: false });
     // The marsh water only slows you while you wade; over your head it drowns you
@@ -2993,7 +3182,7 @@ const G = {
       out.push({ kind: 'item', ref: it, x: it.vis.x, y: it.vis.y + (d.twoHanded ? d.tall || 0.3 : 0.12), z: it.vis.z, r: d.twoHanded ? 0.55 : 0.32, pen: it.box != null ? -0.9 : 0, label: 'Pick up ' + d.name, value: d.kind === 'scrap' ? it.value : 0 });
     }
     if (me.zone === 'in' && G.fac) {
-      for (const d of G.fac.doors) if (!d.broken && Math.hypot(d.x - me.pos.x, d.z - me.pos.z) < 3.2) out.push({ kind: 'door', ref: d, x: d.x, y: d.y + 1.2, z: d.z, r: 0.75, label: d.open ? 'Close door' : 'Open door' });
+      for (const d of G.fac.doors) if (!d.broken && Math.hypot(d.x - me.pos.x, d.z - me.pos.z) < 3.2) out.push({ kind: 'door', ref: d, x: d.x, y: d.y + 1.2, z: d.z, r: 0.75, label: G.doorWedge(d) ? (d.open ? 'Wedged open' : 'Wedged shut') : d.open ? 'Close door' : 'Open door' });
       for (const c of G.fac.containers) {
         if (Math.abs(c.x - me.pos.x) > 3 || Math.abs(c.z - me.pos.z) > 3) continue;
         const f = G.fac.containerFront(c), name = c.kind === 'locker' ? 'locker' : 'cabinet';
@@ -3008,7 +3197,7 @@ const G = {
       if (G.ext && (G.mode === 'site' || G.mode === 'leaving')) for (const o of G.ext.interact) out.push({ kind: 'enter', ref: o, x: o.x, y: o.y, z: o.z, r: o.r, label: o.which === 'fire' ? 'Enter facility (fire exit)' : 'Enter facility' });
       for (const o of G.ship.interact) {
         let label = '';
-        if (o.kind === 'terminal') label = 'Use terminal';
+        if (o.kind === 'terminal') { const u = G.term.pid != null && G.term.pid !== G.localId && G.players.get(G.term.pid); label = u ? u.name + ' is on the terminal' : 'Use terminal'; }
         if (o.kind === 'monitor') label = o.act === 'radar' ? 'Radar sweep' : o.act === 'next' ? 'Next view' : 'Previous view';
         const armed = G.now - G.leverConfirm < 4000;
         if (o.kind === 'lever' && (G.flight || G.robot || G.seq || G.mode === 'leaving' || G.mode === 'landing')) continue;
@@ -3016,7 +3205,7 @@ const G = {
         if (o.kind === 'jump') { if (G.flight || G.robot || G.seq || G.jumping) continue; label = G.mode !== 'orbit' ? 'Jump drive (only in orbit)' : G.run.course ? 'Jump to ' + SITES[G.run.course].name : 'Jump drive: no course plotted'; }
         if (o.kind === 'hatch') label = G.ship.door.open ? 'Close hatch' : 'Open hatch';
         if (o.kind === 'idoor') label = G.ship.lockCycling ? 'Locked' : G.ship.idoor.open ? 'Close door' : 'Open door';
-        if (o.kind === 'charger') { const id = me.slots[me.sel], it = id != null && G.items.get(id), busy = G.ship.chg && G.ship.chg.t != null && G.ship.chg.t < 2.4; label = busy ? 'Charging…' : it && ITEMS[it.type].battery ? 'Charge ' + ITEMS[it.type].name : 'Charging station'; }
+        if (o.kind === 'charger') { const id = me.slots[me.sel], it = id != null && G.items.get(id), busy = G.ship.chg && G.ship.chg.t != null && G.ship.chg.t < 2.4; label = busy ? 'Charging…' : it && ITEMS[it.type].battery && !ITEMS[it.type].chem && !ITEMS[it.type].paint ? 'Charge ' + ITEMS[it.type].name : 'Charging station'; }
         if (o.kind === 'rover') { if (!Rover.owned) continue; const R0 = Rover.state; label = R0.driver != null ? 'Rover in use' : R0.carrier != null ? 'Rover being carried' : G.flight || G.mode !== 'site' ? 'Rover (no signal until landed)' : 'Drive rover'; }
         // (the roof hatch: climb when its lid's open; open and shut it from below or off the deck, landed)
         const lid = G.ship.roofLid.open;
@@ -3051,7 +3240,7 @@ const G = {
         G.request({ a: 'pick', item: t.ref.id, slot });
         break;
       }
-      case 'door': G.request({ a: 'door', id: t.ref.id }); break;
+      case 'door': if (G.doorWedge(t.ref)) { HUD.toast(t.ref.open ? 'Wedged open: lift the wedge first' : 'Wedged shut: lift the wedge first'); SFX.play('thud', new THREE.Vector3(t.ref.x, t.ref.y + 1, t.ref.z), { vol: 0.5 }); break; } G.request({ a: 'door', id: t.ref.id }); break;
       case 'box': G.request({ a: 'box', id: t.ref.id }); break;
       case 'exit': {
         if (!G.ext) return;
@@ -3064,7 +3253,7 @@ const G = {
         G.teleport('in', ex.spawn.x, FAC_Y0, ex.spawn.z, ex.spawn.yaw);
         break;
       }
-      case 'terminal': HUD.openTerminal(); break;
+      case 'terminal': if (G.term.pid == null || G.term.pid === G.localId) G.request({ a: 'termOpen' }); break;
       case 'monitor': SFX.play('click', new THREE.Vector3(t.ref.x, t.ref.y, t.ref.z), { vol: 0.8 }); G.request({ a: 'monitor', act: t.ref.act }); break;
       case 'seat': Player.sit(t.ref); break;
       case 'idoor': G.request({ a: 'idoor' }); break;
@@ -3092,7 +3281,7 @@ const G = {
       case 'basketTake': { const slot = me.slots[me.sel] == null ? me.sel : me.slots.indexOf(null); if (slot >= 0) G.request({ a: 'basketTake', item: t.ref, slot }); break; }
       case 'charger': {
         const id = me.slots[me.sel], it = id != null && G.items.get(id);
-        if (it && ITEMS[it.type].battery) G.request({ a: 'charge', item: id }); else HUD.toast('Nothing to charge');
+        if (it && ITEMS[it.type].chem) HUD.toast('A chem light can\'t be recharged'); else if (it && ITEMS[it.type].paint) HUD.toast('Nothing to charge'); else if (it && ITEMS[it.type].battery) G.request({ a: 'charge', item: id }); else HUD.toast('Nothing to charge');
         break;
       }
       default: break;
@@ -3435,7 +3624,9 @@ const G = {
       // the distance as the ship brakes into orbit round it; the mouth behind shrinks away to nothing
       const J = JUMP, t = s.t, H = S.holeU, A = HOLE.a;
       // (first, a snapshot of the sky as it stands, for the mouth to bend; through it, the sky we're bound for)
-      if (!s.shot) { s.shot = true; S.holeShot = 0; S.holeFar(SITE_LOOK[s.to] || SITE_LOOK.ashgrove, s.seed, _ahead.set(1, 0, 0)); H.uMode.value = 0; H.uL.value.set(HOLE.L, 0); H.uFarMix.value = 0; }
+      // (and on the next frame, one of the world we're bound for, for the mouth to show it: farShot)
+      if (!s.shot) { s.shot = true; S.holeShot = 0; S.holeFar(s.seed); H.uMode.value = 0; H.uL.value.set(HOLE.L, 0); H.uFarMix.value = 0; H.uObj.value = 0; S.holeK = null; }
+      else if (!s.objShot) { s.objShot = true; S.holeObj = G.orbitSetup(s.to); }
       if (t < J.punch) {
         const u = t / J.punch; G.fovAdd = -5 * u * u; Player.addShake(0.05 + 0.3 * u * u);
         // a pinprick, a new star where space starts to bend; then, in a blink, the mouth, a ball as wide as a hand at
@@ -3446,6 +3637,8 @@ const G = {
         // (a little off to the right of the nose and up, clear of the windshield's middle post, till the ship swings
         // in at it)
         S.hole.visible = pin > 0; H.uK.value = 1; H.uA.value = Math.max(a, 0.02); H.uP.value.set(1, 0.06 * (1 - rush), 0.14 * (1 - rush)).setLength(D);
+        // (the world we're bound for straight through the middle of it)
+        H.uFarQ.value.setFromMatrix4(_holeM.makeRotationFromQuaternion(_holeQ.setFromUnitVectors(_holeC.copy(H.uP.value).normalize(), S.holeW)));
         H.uGlint.value = (3 + 1.5 * Math.sin(t * 37) * Math.sin(t * 23)) * pin * (1 - sstep(0.0, 0.6, open));
         if (!s.opened && open > 0) { s.opened = true; Player.addShake(0.35); }
         R.fx.warp = 0.12 * rush;
@@ -3456,13 +3649,16 @@ const G = {
           // which the far end of the throat comes to show as it comes up)
           s.punched = true; R.fx.flash = Math.max(R.fx.flash, 0.12); SFX.play('warp_in', null, { vol: 1 });
           S.inWarp = true; H.uMode.value = 1; H.uGlint.value = 0; H.uP.value.set(1, 0, 0);
-          G.jumping = false; G.applyRunVisuals(); G.jumping = true; S.arrive = 0; S.turn = 1; S.holeShot = 1;
+          G.jumping = false; G.applyRunVisuals(); G.jumping = true; S.arrive = 0; S.arriveK = S.holeK || 14; S.turn = 1; S.holeShot = 1;
         }
         // (the throat: the far end drawing away down it as the ship goes in, then the window ahead opening out as it
         // comes up, ours behind closing up, and between them the sky wound round the walls in rings that slide back
         // past)
         const u = (t - J.punch) / (J.drop - J.punch), go = sstep(0.08, 1, u), deep = sstep(0, 0.12, u);
         H.uL.value.set(lerp(HOLE.L, HOLE.Lin, deep) * (1 - go), HOLE.Lin * sstep(0, 0.9, u)); H.uFarMix.value = sstep(0.55, 0.97, u);
+        // (the world we're bound for straight down the middle at first, settling to where it really is from where we'll
+        // come out)
+        H.uFarQ.value.setFromMatrix4(_holeM.makeRotationFromQuaternion(_holeQ.setFromUnitVectors(_holeC.set(1, 0, 0), S.holeW).slerp(_holeI, sstep(0.1, 0.5, u))));
         G.fovAdd = 8 * Math.sin(Math.PI * Math.min(1, u * 1.2)); Player.addShake(0.2 + 0.1 * Math.sin(Math.PI * u));
         S.stars.material.uniforms.uFade.value = 0;
         R.fx.warp = 0.1 + 0.05 * Math.sin(t * 3.1);
@@ -3476,8 +3672,8 @@ const G = {
         const u = (t - J.drop) / (J.end - J.drop), b = t - J.drop;
         G.fovAdd = 8 * (1 - sstep(0, 0.4, b)); Player.addShake(0.25 * (1 - u));
         S.stars.material.uniforms.uFade.value = 1;
-        // (it drops out a long way off, the world small, and brakes the whole way in, the world swelling slower and
-        // slower until it fills the glass)
+        // (it drops out where the far mouth was, a long way off, the world just as it showed through it, and brakes the
+        // whole way in, the world swelling slower and slower until it fills the glass)
         S.arrive = 1 - Math.pow(1 - Math.min(1, u * 1.05), 2.2);
         // (the mouth falls away behind and shrinks to a point, its last light a star going out)
         const shut = sstep(0.15, 0.9, b), a = A * (1 - shut) * (1 + 0.04 * Math.sin(b * 9));
@@ -3577,11 +3773,14 @@ const G = {
     if (t > T0 + 7.6 && !s.done) {
       s.done = true;
       const run = s.data.run || G.run;
+      // (and the best haul the ship's log remembers)
+      const best = (run.log || []).reduce((b, e) => (e.got > 0 && (!b || e.got > b.got) ? e : b), null);
       HUD.summary(`<h2 style="color:var(--red)">TERMINATED</h2><div class="sub">The Company has ended your contract.</div>
           <div class="row"><span>Quota cycles survived</span><span>${run.cycle - 1}</span></div>
           <div class="row"><span>Days worked</span><span>${run.day - 1}</span></div>
           <div class="row"><span>Total scrap sold</span><span>$${run.totalSold || 0}</span></div>
-          <div class="row"><span>Crew deaths</span><span>${run.deaths || 0}</span></div>
+          <div class="row"><span>Crew deaths</span><span>${run.deaths || 0}</span></div>${best ? `
+          <div class="row"><span>Best day</span><span>$${best.got} at ${esc(best.site)}, day ${best.d}</span></div>` : ''}
           <div class="grade" style="color:var(--red)">X</div>`, 'RETURN TO MENU', () => G.quit());
     }
   },
@@ -3687,6 +3886,8 @@ const G = {
       R.bgSun.position.copy(sd.dir); R.bgSun.target.position.set(0, 0, 0);
       // (the sky as it stands now, for a wormhole to bend)
       if (G.ship.holeShot != null) { G.ship.skyShot(G.ship.holeShot); G.ship.holeShot = null; }
+      // (and the world it's bound for, for it to show through it; should that fail, its far sky still shows without it)
+      if (G.ship.holeObj) { const o = G.ship.holeObj; G.ship.holeObj = null; try { G.ship.farShot(o, G.orbitT); } catch (err) { console.warn('farShot', err); } }
       scene.background.set(0x000000); scene.fog.density = 0.0004; scene.fog.color.set(0x000000);
       const look = SITE_LOOK[G.run.route] || SITE_LOOK.ashgrove;
       R.hemi.intensity = 0.32; R.hemi.color.set(0x2a3448); R.hemi.groundColor.set(look.tint).multiplyScalar(0.5);

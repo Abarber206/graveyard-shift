@@ -2711,9 +2711,9 @@ const Ship = (() => {
       // it's near. It spins (uTwist, uTime), a whirlpool: the rings toward the rim curl into arms, and our sky is
       // dragged round with it. Its rim burns with the light piled up there, split blue and red (uRim), and opening, it
       // throws a ring of light out across the sky (uShock). Then the ship goes in. In the throat the far sky hangs
-      // ahead in a window and ours behind, each wound round the walls in rings, the throat a spiral the ship screws
-      // down through, and light from both ends drawn out along the walls into streaks of colour streaming back past
-      // (uStreak), the window ahead opening out until it's all there is; coming out, the mouth behind shrinks away
+      // ahead in a window and ours behind, and between them the walls fall dark and stars come racing at the ship out
+      // of the middle ahead, drawn out into streaks across the glass and away behind, shifting colour as they go
+      // (uStreak, uFly, uTrail, uHue), the window ahead opening out until it's all there is; coming out, the mouth behind shrinks away
       // to nothing.
       // It's drawn on a dome round the eye, each pixel's line of sight bent as it would be (see uMode), over a snapshot
       // of the sky out here (skyShot: as it is when the lever's pulled; then, from in the throat, the one we're bound
@@ -2724,13 +2724,13 @@ const Ship = (() => {
       this.holeU = {
         tSky: { value: null }, tFar: { value: null }, uFarMix: { value: 0 }, uMode: { value: 0 }, uP: { value: V(400, 0, 0) }, uA: { value: 0 }, uL: { value: new THREE.Vector2(HOLE.L, 0) },
         uBend: { value: new THREE.Vector2(HOLE.bend, HOLE.mass) }, uTexel: { value: 0.003 }, uK: { value: 0 }, uGlint: { value: 0 },
-        uTwist: { value: HOLE.twist }, uTime: { value: 0 }, uRim: { value: 0 }, uShock: { value: new THREE.Vector2(0, 1) }, uStreak: { value: 0 },
+        uTwist: { value: HOLE.twist }, uTime: { value: 0 }, uRim: { value: 0 }, uShock: { value: new THREE.Vector2(0, 1) }, uStreak: { value: 0 }, uFly: { value: 0 }, uTrail: { value: 0 }, uHue: { value: 0 },
         uFarM: { value: new THREE.Matrix3() }, uFarQ: { value: new THREE.Matrix3() }, uFarSun: { value: V(0, 1, 0) }, uGal: { value: V(0, 0, 1) }, tObj: { value: null }, uObj: { value: 0 },
       };
       this.hole = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), new THREE.ShaderMaterial({
         uniforms: this.holeU,
         vertexShader: 'varying vec3 vD; void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vD = wp.xyz - cameraPosition; gl_Position = projectionMatrix * viewMatrix * wp; }',
-        fragmentShader: `uniform samplerCube tSky, tFar, tObj; uniform float uMode, uA, uTexel, uK, uGlint, uFarMix, uObj, uTwist, uTime, uRim, uStreak; uniform vec2 uL, uBend, uShock;
+        fragmentShader: `uniform samplerCube tSky, tFar, tObj; uniform float uMode, uA, uTexel, uK, uGlint, uFarMix, uObj, uTwist, uTime, uRim, uStreak, uFly, uTrail, uHue; uniform vec2 uL, uBend, uShock;
           uniform vec3 uP, uFarSun, uGal; uniform mat3 uFarM, uFarQ; varying vec3 vD;
           float hs(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
           float vn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -2769,7 +2769,7 @@ const Ship = (() => {
           // v turned about the unit axis k by r
           vec3 turn(vec3 v, vec3 k, float r){ float c = cos(r), s = sin(r); return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c); }
           void main(){
-            vec3 d = normalize(vD), sd = d; float far = 0.0, a = 1.0; vec3 glow = vec3(0.0);
+            vec3 d = normalize(vD), sd = d; float far = 0.0, a = 1.0, dim = 1.0; vec3 glow = vec3(0.0);
             if (uMode < 0.5) {
               // from outside, a mouth uA across at uP. A line of sight into it comes out of the other one, turned on the
               // way through the throat: straight on through the middle, further and further round toward the rim, until
@@ -2810,17 +2810,38 @@ const Ship = (() => {
               vec3 c = normalize(uP); float cp = dot(d, c); vec3 e = d - c * cp; float el = length(e); vec3 az = e / max(el, 1e-6);
               float wind = (cp >= 0.0 ? uL.x : uL.y) * el / max(abs(cp), 1e-5), beta = asin(min(el, 1.0)) + wind;
               if (cp >= 0.0) sd = c * cos(beta) + az * sin(beta); else sd = -c * cos(beta) + az * sin(beta);
-              // (the throat turns as it goes, the walls a spiral the ship screws down through)
-              sd = turn(sd, c, uTwist * 0.8 * wind + uTime * 1.6 * min(wind, 8.0));
               far = cp >= 0.0 ? 1.0 : 0.0;
-              // the walls: light from both ends stretched out along them into streaks, sliding back past as the ship goes
-              // through, blue and violet coming on, red going away
+              // the walls fall dark round the two windows (only a haze of colour left of the sky wound into them), and
+              // through that dark the stars come at the ship: each a point far ahead on its own line out from the
+              // middle, swelling and racing out across the glass faster and faster as it comes, drawn out into a streak,
+              // and away past behind. They shift colour as the ship goes (uHue), bluer coming on and redder going away;
+              // uFly is how far the ship's come, uTrail how far back each streak reaches (how fast it's going)
+              float wall = smoothstep(0.4, 3.0, wind) * min(uStreak, 1.0);
+              dim = 1.0 - 0.88 * wall;
               vec3 u1 = normalize(cross(c, abs(c.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0))), u2 = cross(c, u1);
-              float ang = atan(dot(az, u2), dot(az, u1)) + uTwist * 0.8 * wind + uTime * 0.7, depth = log(1.0 + wind) * 3.0 - uTime * 2.4 * sign(cp);
-              float st = vn(vec3(cos(ang) * 9.0, sin(ang) * 9.0, depth)) * 0.7 + vn(vec3(cos(ang) * 23.0, sin(ang) * 23.0, depth * 1.7 + 4.0)) * 0.3;
-              st = pow(smoothstep(0.45, 0.95, st), 2.0) * smoothstep(0.2, 2.5, wind) * (1.0 - smoothstep(30.0, 80.0, wind));
-              vec3 tint = 0.6 + 0.4 * cos(6.2832 * (depth * 0.11 + ang * 0.159 + vec3(0.0, 0.33, 0.67)));
-              glow += mix(vec3(1.3, 0.5, 0.3), vec3(0.4, 0.6, 1.5), step(0.0, cp)) * tint * st * uStreak;
+              float th = acos(clamp(cp, -1.0, 1.0)), phi = atan(dot(az, u2), dot(az, u1)), pw = max(length(fwidth(d)), 1e-4);
+              vec3 dop = mix(vec3(0.85, 0.95, 1.25), vec3(1.3, 0.7, 0.5), smoothstep(0.5, 2.4, th));
+              for (int k = 0; k < 3; k++) {
+                float fk = float(k), N = 90.0 + 70.0 * fk, off = fk * 0.37;
+                float id = floor((phi / 6.2832 + 0.5) * N + off);
+                vec3 key = vec3(mod(id, N), fk, 7.0);
+                float h1 = hs(key), h2 = hs(key + 11.1), h3 = hs(key + 23.7), h4 = hs(key + 31.3), h5 = hs(key + 47.9);
+                float sphi = (id + 0.2 + 0.6 * h1 - off) / N * 6.2832 - 3.14159;
+                float R = 0.15 + 1.4 * h2, zr = 12.0, sp = 0.6 + 0.8 * h4;
+                float z = zr * (1.0 - 2.0 * fract(h3 + uFly * sp / (2.0 * zr)));
+                float thH = atan(R, z), thT = atan(R, z + uTrail * sp);
+                float dp = phi - sphi; dp -= 6.2832 * floor((dp + 3.14159) / 6.2832);
+                float across = abs(dp) * sin(th), along = th < thT ? thT - th : max(th - thH, 0.0);
+                float w = 0.0011 * (0.6 + h1) * (0.5 + 1.8 * sin(thH)), w2 = w * w + pw * pw;
+                float head = 0.25 + 0.75 * pow(clamp((th - thT) / max(thH - thT, 1e-5), 0.0, 1.0), 1.5);
+                float I = (w / sqrt(w2)) * exp(-(across * across + along * along) / w2) * head;
+                I *= (0.5 + 3.5 * h5 * h5 * h5) * smoothstep(zr, zr * 0.55, z) * smoothstep(-zr, -zr * 0.55, z);
+                vec3 tint = 0.55 + 0.45 * cos(6.2832 * (uHue + 0.3 * h1 + 0.12 * fk + vec3(0.0, 0.33, 0.67)));
+                glow += mix(vec3(1.0), tint, 0.85) * dop * I * uStreak;
+              }
+              // (the haze on the walls, its colour shifting with the stars', sliding out and back past as they do)
+              float hz = vn(vec3(cos(phi) * 2.5, sin(phi) * 2.5, log(1.0 + wind) * 1.6 - uFly * 0.05));
+              glow += (0.55 + 0.45 * cos(6.2832 * (uHue + 0.5 + vec3(0.0, 0.33, 0.67)))) * hz * hz * 0.06 * wall;
             }
             vec3 gx = dFdx(sd), gy = dFdy(sd), px = fwidth(d);
             // (the far side as it's laid out from the far mouth: the middle of this one turned onto the way to the world)
@@ -2840,7 +2861,7 @@ const Ship = (() => {
             // (a mouth too small to make out still lets the far side's light through: a new star, where space bends)
             if (uMode < 0.5 && uGlint > 0.0) { float th = length(d - normalize(uP)), pw = max(length(px), 1e-5);
               float gl = uGlint * (exp(-th * th / (pw * pw * 3.0)) + 0.04 * exp(-th / (pw * 5.0))); col += vec3(0.86, 0.92, 1.0) * gl; a = max(a, min(1.0, gl)); }
-            gl_FragColor = vec4((col * a + glow) * uK, a * uK);
+            gl_FragColor = vec4((col * a * dim + glow) * uK, a * uK);
           }`,
         side: THREE.BackSide, depthTest: false, depthWrite: false, transparent: true,
         blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,

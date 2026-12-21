@@ -6,7 +6,7 @@ const HUD = (() => {
   let noticeT = 0, toastT = 0, lastSlots = '', labels = [], bubbles = [], promptKey = '', holdOn = false, trackerSweep = 0, trackerBeepT = 0, pings = 0;
   let termHistory = [], termHistIdx = -1, lastCmd = '', tearTimer = null, staminaActive = 0, lastW = '';
   const proj = new THREE.Vector3();
-  const QUICK = ['store', 'sites', 'sell', 'quota', 'scan', 'bestiary', 'crew', 'help'];
+  const QUICK = ['store', 'sites', 'sell', 'quota', 'scan', 'bestiary', 'crew', 'log', 'help'];
 
   function buildIcons() {
     for (const k of Object.keys(ITEMS)) { try { icons[k] = R.snapshot(ItemMeshes.build(k), 80); } catch (e) { icons[k] = null; } }

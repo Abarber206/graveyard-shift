@@ -19907,7 +19907,7 @@ const HUD = (() => {
   let noticeT = 0, toastT = 0, lastSlots = '', labels = [], bubbles = [], promptKey = '', holdOn = false, trackerSweep = 0, trackerBeepT = 0, pings = 0;
   let termHistory = [], termHistIdx = -1, lastCmd = '', tearTimer = null, staminaActive = 0, lastW = '';
   const proj = new THREE.Vector3();
-  const QUICK = ['store', 'sites', 'sell', 'quota', 'scan', 'bestiary', 'crew', 'help'];
+  const QUICK = ['store', 'sites', 'sell', 'quota', 'scan', 'bestiary', 'crew', 'log', 'help'];
 
   function buildIcons() {
     for (const k of Object.keys(ITEMS)) { try { icons[k] = R.snapshot(ItemMeshes.build(k), 80); } catch (e) { icons[k] = null; } }
@@ -24340,6 +24340,9 @@ const G = {
     if (deaths.length && grade === 'S') grade = 'A';
     // (got away with it on its way in: it comes down while we watch from orbit, half a minute or so after we're up)
     if (r.doom && !r.lost) run.doom = { site: r.site, t: Math.max(25, (r.doom.at - r.time) * SEC_PER_MIN) };
+    // the ship's log keeps a line for every day landed: where, what came home of what was there, the grade, who was lost
+    (run.log || (run.log = [])).push({ d: run.day - 1, site: site.name, got: collected - lost, of: r.total, grade, lost: deaths.map((d) => d.name) });
+    if (run.log.length > 30) run.log.shift();
     const summary = { site: site.name, day: run.day - 1, collected: collected - lost, count: allDead ? 0 : collectedItems.length, total: r.total, lost, fine, deaths, allDead, grade, daysLeft: run.daysLeft };
     G.emit({ e: 'orbit', summary, run, keep });
   },
@@ -24381,6 +24384,7 @@ const G = {
         L('  QUOTA            - profit quota status', '', 'quota');
         L('  BESTIARY         - creature notes', '', 'bestiary');
         L('  CREW             - crew status', '', 'crew');
+        L('  LOG              - the ship\'s log: days past', '', 'log');
         L('  <CODE>           - raise / drop a blast door');
         L('  CLEAR / EXIT', 'dim');
         break;
@@ -24505,6 +24509,18 @@ const G = {
         const k = q && Object.keys(MON_DEFS).find((m) => m.startsWith(q) || norm(MON_DEFS[m].name).includes(q));
         if (k) { L(MON_DEFS[k].name.toUpperCase(), 'hi'); L(BESTIARY[k]); }
         else { L('FIELD NOTES (compiled from recovered body cams)', 'hi'); for (const m in MON_DEFS) L('  ' + MON_DEFS[m].name, '', 'bestiary ' + m); }
+        break;
+      }
+      case 'log': {
+        const log = run.log || [];
+        L('SHIP\'S LOG', 'hi');
+        if (!log.length) { L('  No days logged yet. Land somewhere.', 'dim'); break; }
+        for (const e of log.slice(-12)) {
+          L(`  DAY ${String(e.d).padEnd(3)} ${e.site.toUpperCase().slice(0, 16).padEnd(17)} $${String(e.got).padEnd(5)} OF $${String(e.of).padEnd(5)} ${e.grade}`, e.grade === 'F' ? 'bad' : '');
+          if (e.lost.length) L(`           LOST: ${e.lost.join(', ').toUpperCase().slice(0, 40)}`, 'bad');
+        }
+        if (log.length > 12) L(`  (${log.length - 12} earlier days not shown)`, 'dim');
+        L(`  BROUGHT HOME: $${run.collected || 0}   SOLD: $${run.totalSold || 0}   CREW LOST: ${run.deaths || 0}`);
         break;
       }
       case 'crew':

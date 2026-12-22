@@ -1370,6 +1370,13 @@ const SFX = (() => {
       smp(d, t, blast(), 1.4); nz(d, t, 1.2, 0.9, 'lowpass', 3000, 120, 0.6, 0.004, brownBuf);
       nz(d, t, 0.6, 0.5, 'highpass', 6000, 1200, 0.5, 0.002); nz(d, t, 0.7, 0.3, 'bandpass', 2400, 180, 30, 0.002);
     },
+    // a big star whipping past the glass in the throat: the air of it (there's none, but the hull sings with it) rising
+    // to a howl as it comes on, falling away sharply as it goes by, and the frame taking the jolt of it
+    warp_pass(d, t) {
+      nz(d, t, 0.34, 0.32, 'bandpass', 480, 2900, 2.2, 0.26);
+      nz(d, t + 0.3, 0.55, 0.42, 'bandpass', 2600, 240, 1.6, 0.004);
+      nz(d, t + 0.28, 0.6, 0.5, 'lowpass', 900, 90, 0.7, 0.01, brownBuf);
+    },
     warp_out(d, t) {
       nz(d, t, 0.8, 0.5, 'bandpass', 600, 4000, 1, 0.35); nz(d, t, 0.5, 0.25, 'bandpass', 150, 900, 30, 0.3);
       smp(d, t + 0.55, blast(), 1.2); nz(d, t + 0.55, 0.5, 0.6, 'lowpass', 1500, 100, 0.6, 0.004, brownBuf);
@@ -13098,14 +13105,14 @@ const Ship = (() => {
       this.holeU = {
         tSky: { value: null }, tFar: { value: null }, uFarMix: { value: 0 }, uMode: { value: 0 }, uP: { value: V(400, 0, 0) }, uA: { value: 0 }, uL: { value: new THREE.Vector2(HOLE.L, 0) },
         uBend: { value: new THREE.Vector2(HOLE.bend, HOLE.mass) }, uTexel: { value: 0.003 }, uK: { value: 0 }, uGlint: { value: 0 },
-        uTwist: { value: HOLE.twist }, uTime: { value: 0 }, uRim: { value: 0 }, uShock: { value: new THREE.Vector2(0, 1) }, uStreak: { value: 0 }, uFly: { value: 0 }, uTrail: { value: 0 }, uHue: { value: 0 },
+        uTwist: { value: HOLE.twist }, uTime: { value: 0 }, uRim: { value: 0 }, uShock: { value: new THREE.Vector2(0, 1) }, uStreak: { value: 0 }, uFly: { value: 0 }, uTrail: { value: 0 }, uHue: { value: 0 }, uNear: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 1, 20, 0)) }, uCross: { value: new THREE.Vector2(0, 0) },
         uFarM: { value: new THREE.Matrix3() }, uFarQ: { value: new THREE.Matrix3() }, uFarSun: { value: V(0, 1, 0) }, uGal: { value: V(0, 0, 1) }, tObj: { value: null }, uObj: { value: 0 },
       };
       this.hole = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), new THREE.ShaderMaterial({
         uniforms: this.holeU,
         vertexShader: 'varying vec3 vD; void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vD = wp.xyz - cameraPosition; gl_Position = projectionMatrix * viewMatrix * wp; }',
         fragmentShader: `uniform samplerCube tSky, tFar, tObj; uniform float uMode, uA, uTexel, uK, uGlint, uFarMix, uObj, uTwist, uTime, uRim, uStreak, uFly, uTrail, uHue; uniform vec2 uL, uBend, uShock;
-          uniform vec3 uP, uFarSun, uGal; uniform mat3 uFarM, uFarQ; varying vec3 vD;
+          uniform vec3 uP, uFarSun, uGal; uniform mat3 uFarM, uFarQ; uniform vec4 uNear[4]; uniform vec2 uCross; varying vec3 vD;
           float hs(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
           float vn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
             return mix(mix(mix(hs(i), hs(i + vec3(1.0, 0.0, 0.0)), f.x), mix(hs(i + vec3(0.0, 1.0, 0.0)), hs(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
@@ -13210,9 +13217,30 @@ const Ship = (() => {
                 float head = 0.25 + 0.75 * pow(clamp((th - thT) / max(thH - thT, 1e-5), 0.0, 1.0), 1.5);
                 float I = (w / sqrt(w2)) * exp(-(across * across + along * along) / w2) * head;
                 I *= (0.5 + 3.5 * h5 * h5 * h5) * smoothstep(zr, zr * 0.55, z) * smoothstep(-zr, -zr * 0.55, z);
-                vec3 tint = 0.55 + 0.45 * cos(6.2832 * (uHue + 0.3 * h1 + 0.12 * fk + vec3(0.0, 0.33, 0.67)));
+                // (each star's colour is set by how far down the throat it is, so bands of colour roll out at the ship
+                // through the field, one after another, as the hue itself drifts round)
+                vec3 tint = 0.55 + 0.45 * cos(6.2832 * (uHue + 0.06 * z + 0.15 * h1 + 0.1 * fk + vec3(0.0, 0.33, 0.67)));
                 glow += mix(vec3(1.0), tint, 0.85) * dop * I * uStreak;
               }
+              // (and now and then a big one whipping close past the glass, uNear: where round, how far out, how far
+              // ahead, how bright; a blazing head with a halo round it and a long tail, lighting the cabin as it goes:
+              // see the jump in game.js)
+              for (int k = 0; k < 4; k++) {
+                vec4 nr = uNear[k];
+                if (nr.w > 0.0) {
+                  float dp = phi - nr.x; dp -= 6.2832 * floor((dp + 3.14159) / 6.2832);
+                  float thH = atan(nr.y, nr.z), thT = atan(nr.y, nr.z + uTrail * 1.6);
+                  float across = abs(dp) * sin(th), along = th < thT ? thT - th : max(th - thH, 0.0), hd = length(vec2(across, th - thH));
+                  float w = 0.006 + 0.007 * sin(thH), w2 = w * w + pw * pw;
+                  float I = (w / sqrt(w2)) * exp(-(across * across + along * along) / w2) * (0.35 + 0.65 * smoothstep(thT, thH, th));
+                  vec3 tint = 0.55 + 0.45 * cos(6.2832 * (uHue + 0.06 * nr.z + 0.5 + vec3(0.0, 0.33, 0.67)));
+                  glow += mix(vec3(1.0), tint, 0.5) * (I * 7.0 + 0.6 * exp(-hd * 28.0) + 0.14 * exp(-hd * 7.0)) * nr.w * uStreak;
+                }
+              }
+              // (going through a mouth, its burning rim sweeps out over the ship from ahead and away round behind: a ring
+              // of light at uCross.x radians off the nose, uCross.y bright, split blue inside and red outside)
+              if (uCross.y > 0.0) { float cr = th - uCross.x, cw = 0.02 + 0.035 * uCross.x;
+                glow += mix(vec3(0.4, 0.65, 1.7), vec3(1.7, 0.6, 0.3), smoothstep(-cw, cw, cr)) * exp(-cr * cr / (cw * cw)) * uCross.y; }
               // (the haze on the walls, its colour shifting with the stars', sliding out and back past as they do)
               float hz = vn(vec3(cos(phi) * 2.5, sin(phi) * 2.5, log(1.0 + wind) * 1.6 - uFly * 0.05));
               glow += (0.55 + 0.45 * cos(6.2832 * (uHue + 0.5 + vec3(0.0, 0.33, 0.67)))) * hz * hz * 0.06 * wall;
@@ -25480,7 +25508,7 @@ const G = {
       gale = 1.5 * (G.seq.gale || 0);
     } else if (G.seq && G.seq.kind === 'jump') {
       // (dropping out, the drive's roar gives way to the long braking burn in, dying away as the ship settles into orbit)
-      const t = G.seq.t; level = t < JUMP.punch ? 0.25 + 0.6 * (t / JUMP.punch) ** 2 : t < JUMP.drop ? 0.75 : 0.75 * Math.max(0, 1 - (t - JUMP.drop) / 2.5) + 0.45 * sstep(JUMP.drop + 0.8, JUMP.drop + 2, t) * (1 - sstep(JUMP.end - 4, JUMP.end - 0.5, t));
+      const t = G.seq.t; level = t < JUMP.punch ? 0.25 + 0.6 * (t / JUMP.punch) ** 2 : t < JUMP.drop ? 0.5 + 0.4 * (G.seq.sk ?? 0.6) : 0.75 * Math.max(0, 1 - (t - JUMP.drop) / 2.5) + 0.45 * sstep(JUMP.drop + 0.8, JUMP.drop + 2, t) * (1 - sstep(JUMP.end - 4, JUMP.end - 0.5, t));
     }
     SFX.setThrust(level, inside, gale, S.group.position);
   },
@@ -26067,21 +26095,52 @@ const G = {
         // (the world we're bound for straight down the middle at first, settling to where it really is from where we'll
         // come out)
         H.uFarQ.value.setFromMatrix4(_holeM.makeRotationFromQuaternion(_holeQ.setFromUnitVectors(_holeC.set(1, 0, 0), S.holeW).slerp(_holeI, sstep(0.1, 0.5, u))));
-        G.fovAdd = 16 * Math.sin(Math.PI * Math.min(1, u * 1.2)); Player.addShake(0.28 + 0.15 * Math.sin(Math.PI * u) + 0.1 * Math.sin(t * 7) ** 2);
         S.stars.material.uniforms.uFade.value = 0;
-        // (stars racing past: slow at first, then a rush, easing off as the far mouth comes up; their colours
-        // shifting all the way through)
-        const v = 5 + 45 * sstep(0, 0.3, u) * (1 - 0.6 * sstep(0.65, 1, u));
-        s.fly = (s.fly || 0) + v * Math.max(0, t - (s.flyT ?? t)); s.flyT = t;
-        H.uFly.value = s.fly; H.uTrail.value = 0.3 + v * 0.1; H.uHue.value = (t - J.punch) * 0.22;
-        H.uTime.value = 3 + (t - J.punch) * 1.3; H.uStreak.value = 1.2 * sstep(0, 0.15, u) * (1 - sstep(0.75, 1, u));
+        // (stars racing past. They start as points hanging still; the drive takes hold and they stretch into streaks
+        // and race out at the ship, faster and faster, the jump to light speed; nearing the far end it lets go and they
+        // shrink back to points before the window ahead opens up. The further the jump, the harder the rush: s.band,
+        // the drive's reach the jump takes, 1 to 4)
+        if (s.band == null) s.band = SITES[s.to] ? DRIVE.band(SITES[s.to].cost) : 2;
+        const top = 30 + 8 * s.band, rev = sstep(0.02, 0.3, u), off = sstep(0.62, 0.93, u);
+        const v = top * (0.015 + 0.985 * Math.pow(rev, 1.6)) * (1 - 0.985 * off), sk = s.sk = v / top;
+        const dfly = v * Math.max(0, t - (s.flyT ?? t)); s.fly = (s.fly || 0) + dfly; s.flyT = t;
+        // (now and then, at speed, a big star comes at the ship close in and whips past the glass, flaring, lighting the
+        // cabin and jolting the ship as it goes by: s.near, drawn by the throat (uNear); just for the look, so each of
+        // the crew sees their own)
+        const near = s.near || (s.near = []); s.nearLit = 0;
+        if (sk > 0.55 && t > (s.nextNear ?? J.punch + 0.7) && near.length < 4) {
+          near.push({ phi: (Math.random() * 2 - 1) * Math.PI, R: 0.2 + 0.35 * Math.random(), z: 12, by: false });
+          s.nextNear = t + 0.3 + 0.6 * Math.random() * (1.4 - 0.1 * s.band);
+        }
+        for (let i = near.length - 1; i >= 0; i--) {
+          const n = near[i]; n.z -= dfly * 1.3;
+          if (!n.heard && n.z < 0.3 + v * 1.3 * 0.3) { n.heard = true; SFX.play('warp_pass', null, { vol: 0.55 + 0.6 * (0.55 - n.R) }); }
+          if (!n.by && n.z < 0.3) { n.by = true; Player.addShake(0.3); R.fx.flash = Math.max(R.fx.flash, 0.05); }
+          if (n.z < -8) near.splice(i, 1); else s.nearLit += Math.exp(-n.z * n.z / 6) * (0.6 - n.R);
+        }
+        for (let i = 0; i < 4; i++) { const n = near[i]; H.uNear.value[i].set(n ? n.phi : 0, n ? n.R : 1, n ? n.z : 20, n ? sstep(12, 8, n.z) : 0); }
+        H.uFly.value = s.fly; H.uTrail.value = 0.02 + v * 0.11; H.uHue.value = (t - J.punch) * 0.08 + s.fly * 0.006;
+        H.uTime.value = 3 + (t - J.punch) * 1.3; H.uStreak.value = 1.2 * sstep(0, 0.06, u) * (1 - sstep(0.86, 1, u));
+        // (the mouth's rim sweeping out over the ship and away behind, going in; and the far one's, coming out)
+        const cin = sstep(0, 0.1, u), cout = sstep(0.9, 1, u);
+        if (cin < 1) H.uCross.value.set(0.15 + 2.6 * cin, 1.8 * (1 - cin));
+        else if (cout > 0) H.uCross.value.set(0.15 + 2.6 * cout, 1.8 * Math.sin(Math.PI * Math.min(1, cout * 1.2)));
+        else H.uCross.value.set(0, 0);
+        // (the light of it all pours in through the glass from ahead, in the stars' own shifting colour, brighter with
+        // the speed and flaring as a big one goes by: see environment())
+        const wl = s.wl || (s.wl = { col: new THREE.Color(), k: 0 }), wh = H.uHue.value + 0.25;
+        wl.col.setRGB(0.55 + 0.45 * Math.cos(TAU * wh), 0.55 + 0.45 * Math.cos(TAU * (wh + 0.33)), 0.55 + 0.45 * Math.cos(TAU * (wh + 0.67)));
+        wl.k = Math.min(1, H.uStreak.value) * (0.8 + 2.6 * sk + 10 * s.nearLit);
+        // (the view widening with the speed, and the ship shaking with it, hardest on the further jumps)
+        G.fovAdd = (14 + 2 * s.band) * sk + 4 * Math.sin(Math.PI * Math.min(1, u * 1.2));
+        Player.addShake(0.12 + (0.2 + 0.05 * s.band) * sk + 0.1 * Math.sin(t * 7) ** 2);
         R.fx.warp = 0.2 + 0.07 * Math.sin(t * 3.1);
       } else {
         if (!s.dropped) {
           // (out of the far mouth; it's behind us now, the old sky in it)
           s.dropped = true; SFX.play('warp_out', null, { vol: 1 });
           S.inWarp = false; G.jumping = false; G.applyRunVisuals(); S.arrive = 0;
-          H.uMode.value = 0; S.holeTurn(); H.uStreak.value = 0; R.fx.flash = Math.max(R.fx.flash, 0.25); Player.addShake(0.5);
+          H.uMode.value = 0; S.holeTurn(); H.uStreak.value = 0; for (const q of H.uNear.value) q.w = 0; H.uCross.value.set(0, 0); R.fx.flash = Math.max(R.fx.flash, 0.25); Player.addShake(0.5);
         }
         const u = (t - J.drop) / (J.end - J.drop), b = t - J.drop;
         G.fovAdd = 8 * (1 - sstep(0, 0.4, b)); Player.addShake(0.25 * (1 - u));
@@ -26319,6 +26378,13 @@ const G = {
         R.sun.color.lerp(_orange.setRGB(1, 0.45, 0.16).lerp(fire, 0.6), heat); R.sun.intensity = lerp(R.sun.intensity, 10, heat);
         R.sun.position.lerp(_ahead.set(40, 8, 0), heat);
         R.hemi.color.lerp(_orange.setRGB(0.5, 0.22, 0.08).lerp(_air.copy(fire).multiplyScalar(0.45), 0.6), heat); R.hemi.intensity += heat * 0.7;
+      }
+      // in a wormhole's throat, the light of the stars racing past floods in from ahead, its colour shifting with theirs
+      // (and flaring as a big one whips by: the jump's s.wl)
+      const wl = G.ship.inWarp && G.seq && G.seq.kind === 'jump' ? G.seq.wl : null;
+      if (wl && wl.k > 0) {
+        R.sun.color.copy(wl.col); R.sun.intensity = wl.k; R.sun.position.set(40, 5, 0); R.sun.target.position.set(0, 1.5, 0);
+        R.hemi.color.lerp(wl.col, 0.5); R.hemi.intensity += 0.05 * wl.k;
       }
       SFX.setEnv('orbit');
       R.fx.exposure = 1.0;

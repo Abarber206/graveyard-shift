@@ -668,6 +668,13 @@ const SFX = (() => {
       smp(d, t, blast(), 1.4); nz(d, t, 1.2, 0.9, 'lowpass', 3000, 120, 0.6, 0.004, brownBuf);
       nz(d, t, 0.6, 0.5, 'highpass', 6000, 1200, 0.5, 0.002); nz(d, t, 0.7, 0.3, 'bandpass', 2400, 180, 30, 0.002);
     },
+    // a big star whipping past the glass in the throat: the air of it (there's none, but the hull sings with it) rising
+    // to a howl as it comes on, falling away sharply as it goes by, and the frame taking the jolt of it
+    warp_pass(d, t) {
+      nz(d, t, 0.34, 0.32, 'bandpass', 480, 2900, 2.2, 0.26);
+      nz(d, t + 0.3, 0.55, 0.42, 'bandpass', 2600, 240, 1.6, 0.004);
+      nz(d, t + 0.28, 0.6, 0.5, 'lowpass', 900, 90, 0.7, 0.01, brownBuf);
+    },
     warp_out(d, t) {
       nz(d, t, 0.8, 0.5, 'bandpass', 600, 4000, 1, 0.35); nz(d, t, 0.5, 0.25, 'bandpass', 150, 900, 30, 0.3);
       smp(d, t + 0.55, blast(), 1.2); nz(d, t + 0.55, 0.5, 0.6, 'lowpass', 1500, 100, 0.6, 0.004, brownBuf);

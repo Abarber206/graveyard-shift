@@ -2802,14 +2802,14 @@ const Ship = (() => {
       this.holeU = {
         tSky: { value: null }, tFar: { value: null }, uFarMix: { value: 0 }, uMode: { value: 0 }, uP: { value: V(400, 0, 0) }, uA: { value: 0 }, uL: { value: new THREE.Vector2(HOLE.L, 0) },
         uBend: { value: new THREE.Vector2(HOLE.bend, HOLE.mass) }, uTexel: { value: 0.003 }, uK: { value: 0 }, uGlint: { value: 0 },
-        uTwist: { value: HOLE.twist }, uTime: { value: 0 }, uRim: { value: 0 }, uShock: { value: new THREE.Vector2(0, 1) }, uStreak: { value: 0 }, uFly: { value: 0 }, uTrail: { value: 0 }, uHue: { value: 0 },
+        uTwist: { value: HOLE.twist }, uTime: { value: 0 }, uRim: { value: 0 }, uShock: { value: new THREE.Vector2(0, 1) }, uStreak: { value: 0 }, uFly: { value: 0 }, uTrail: { value: 0 }, uHue: { value: 0 }, uNear: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 1, 20, 0)) },
         uFarM: { value: new THREE.Matrix3() }, uFarQ: { value: new THREE.Matrix3() }, uFarSun: { value: V(0, 1, 0) }, uGal: { value: V(0, 0, 1) }, tObj: { value: null }, uObj: { value: 0 },
       };
       this.hole = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), new THREE.ShaderMaterial({
         uniforms: this.holeU,
         vertexShader: 'varying vec3 vD; void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vD = wp.xyz - cameraPosition; gl_Position = projectionMatrix * viewMatrix * wp; }',
         fragmentShader: `uniform samplerCube tSky, tFar, tObj; uniform float uMode, uA, uTexel, uK, uGlint, uFarMix, uObj, uTwist, uTime, uRim, uStreak, uFly, uTrail, uHue; uniform vec2 uL, uBend, uShock;
-          uniform vec3 uP, uFarSun, uGal; uniform mat3 uFarM, uFarQ; varying vec3 vD;
+          uniform vec3 uP, uFarSun, uGal; uniform mat3 uFarM, uFarQ; uniform vec4 uNear[4]; varying vec3 vD;
           float hs(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
           float vn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
             return mix(mix(mix(hs(i), hs(i + vec3(1.0, 0.0, 0.0)), f.x), mix(hs(i + vec3(0.0, 1.0, 0.0)), hs(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
@@ -2918,6 +2918,21 @@ const Ship = (() => {
                 // through the field, one after another, as the hue itself drifts round)
                 vec3 tint = 0.55 + 0.45 * cos(6.2832 * (uHue + 0.06 * z + 0.15 * h1 + 0.1 * fk + vec3(0.0, 0.33, 0.67)));
                 glow += mix(vec3(1.0), tint, 0.85) * dop * I * uStreak;
+              }
+              // (and now and then a big one whipping close past the glass, uNear: where round, how far out, how far
+              // ahead, how bright; a blazing head with a halo round it and a long tail, lighting the cabin as it goes:
+              // see the jump in game.js)
+              for (int k = 0; k < 4; k++) {
+                vec4 nr = uNear[k];
+                if (nr.w > 0.0) {
+                  float dp = phi - nr.x; dp -= 6.2832 * floor((dp + 3.14159) / 6.2832);
+                  float thH = atan(nr.y, nr.z), thT = atan(nr.y, nr.z + uTrail * 1.6);
+                  float across = abs(dp) * sin(th), along = th < thT ? thT - th : max(th - thH, 0.0), hd = length(vec2(across, th - thH));
+                  float w = 0.006 + 0.007 * sin(thH), w2 = w * w + pw * pw;
+                  float I = (w / sqrt(w2)) * exp(-(across * across + along * along) / w2) * (0.35 + 0.65 * smoothstep(thT, thH, th));
+                  vec3 tint = 0.55 + 0.45 * cos(6.2832 * (uHue + 0.06 * nr.z + 0.5 + vec3(0.0, 0.33, 0.67)));
+                  glow += mix(vec3(1.0), tint, 0.5) * (I * 7.0 + 0.6 * exp(-hd * 28.0) + 0.14 * exp(-hd * 7.0)) * nr.w * uStreak;
+                }
               }
               // (the haze on the walls, its colour shifting with the stars', sliding out and back past as they do)
               float hz = vn(vec3(cos(phi) * 2.5, sin(phi) * 2.5, log(1.0 + wind) * 1.6 - uFly * 0.05));

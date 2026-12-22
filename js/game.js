@@ -3846,7 +3846,21 @@ const G = {
         if (s.band == null) s.band = SITES[s.to] ? DRIVE.band(SITES[s.to].cost) : 2;
         const top = 30 + 8 * s.band, rev = sstep(0.02, 0.3, u), off = sstep(0.62, 0.93, u);
         const v = top * (0.015 + 0.985 * Math.pow(rev, 1.6)) * (1 - 0.985 * off), sk = v / top;
-        s.fly = (s.fly || 0) + v * Math.max(0, t - (s.flyT ?? t)); s.flyT = t;
+        const dfly = v * Math.max(0, t - (s.flyT ?? t)); s.fly = (s.fly || 0) + dfly; s.flyT = t;
+        // (now and then, at speed, a big star comes at the ship close in and whips past the glass, flaring, lighting the
+        // cabin and jolting the ship as it goes by: s.near, drawn by the throat (uNear); just for the look, so each of
+        // the crew sees their own)
+        const near = s.near || (s.near = []); s.nearLit = 0;
+        if (sk > 0.55 && t > (s.nextNear ?? J.punch + 0.7) && near.length < 4) {
+          near.push({ phi: (Math.random() * 2 - 1) * Math.PI, R: 0.2 + 0.35 * Math.random(), z: 12, by: false });
+          s.nextNear = t + 0.3 + 0.6 * Math.random() * (1.4 - 0.1 * s.band);
+        }
+        for (let i = near.length - 1; i >= 0; i--) {
+          const n = near[i]; n.z -= dfly * 1.3;
+          if (!n.by && n.z < 0.3) { n.by = true; Player.addShake(0.3); R.fx.flash = Math.max(R.fx.flash, 0.05); }
+          if (n.z < -8) near.splice(i, 1); else s.nearLit += Math.exp(-n.z * n.z / 6) * (0.6 - n.R);
+        }
+        for (let i = 0; i < 4; i++) { const n = near[i]; H.uNear.value[i].set(n ? n.phi : 0, n ? n.R : 1, n ? n.z : 20, n ? sstep(12, 8, n.z) : 0); }
         H.uFly.value = s.fly; H.uTrail.value = 0.02 + v * 0.11; H.uHue.value = (t - J.punch) * 0.08 + s.fly * 0.006;
         H.uTime.value = 3 + (t - J.punch) * 1.3; H.uStreak.value = 1.2 * sstep(0, 0.06, u) * (1 - sstep(0.86, 1, u));
         // (the view widening with the speed, and the ship shaking with it, hardest on the further jumps)
@@ -3858,7 +3872,7 @@ const G = {
           // (out of the far mouth; it's behind us now, the old sky in it)
           s.dropped = true; SFX.play('warp_out', null, { vol: 1 });
           S.inWarp = false; G.jumping = false; G.applyRunVisuals(); S.arrive = 0;
-          H.uMode.value = 0; S.holeTurn(); H.uStreak.value = 0; R.fx.flash = Math.max(R.fx.flash, 0.25); Player.addShake(0.5);
+          H.uMode.value = 0; S.holeTurn(); H.uStreak.value = 0; for (const q of H.uNear.value) q.w = 0; R.fx.flash = Math.max(R.fx.flash, 0.25); Player.addShake(0.5);
         }
         const u = (t - J.drop) / (J.end - J.drop), b = t - J.drop;
         G.fovAdd = 8 * (1 - sstep(0, 0.4, b)); Player.addShake(0.25 * (1 - u));

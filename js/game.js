@@ -3861,6 +3861,11 @@ const G = {
           if (n.z < -8) near.splice(i, 1); else s.nearLit += Math.exp(-n.z * n.z / 6) * (0.6 - n.R);
         }
         for (let i = 0; i < 4; i++) { const n = near[i]; H.uNear.value[i].set(n ? n.phi : 0, n ? n.R : 1, n ? n.z : 20, n ? sstep(12, 8, n.z) : 0); }
+        // (the light of it all pours in through the glass from ahead, in the stars' own shifting colour, brighter with
+        // the speed and flaring as a big one goes by: see environment())
+        const wl = s.wl || (s.wl = { col: new THREE.Color(), k: 0 }), wh = H.uHue.value + 0.25;
+        wl.col.setRGB(0.55 + 0.45 * Math.cos(TAU * wh), 0.55 + 0.45 * Math.cos(TAU * (wh + 0.33)), 0.55 + 0.45 * Math.cos(TAU * (wh + 0.67)));
+        wl.k = Math.min(1, H.uStreak.value) * (0.8 + 2.6 * sk + 10 * s.nearLit);
         H.uFly.value = s.fly; H.uTrail.value = 0.02 + v * 0.11; H.uHue.value = (t - J.punch) * 0.08 + s.fly * 0.006;
         H.uTime.value = 3 + (t - J.punch) * 1.3; H.uStreak.value = 1.2 * sstep(0, 0.06, u) * (1 - sstep(0.86, 1, u));
         // (the view widening with the speed, and the ship shaking with it, hardest on the further jumps)
@@ -4110,6 +4115,13 @@ const G = {
         R.sun.color.lerp(_orange.setRGB(1, 0.45, 0.16).lerp(fire, 0.6), heat); R.sun.intensity = lerp(R.sun.intensity, 10, heat);
         R.sun.position.lerp(_ahead.set(40, 8, 0), heat);
         R.hemi.color.lerp(_orange.setRGB(0.5, 0.22, 0.08).lerp(_air.copy(fire).multiplyScalar(0.45), 0.6), heat); R.hemi.intensity += heat * 0.7;
+      }
+      // in a wormhole's throat, the light of the stars racing past floods in from ahead, its colour shifting with theirs
+      // (and flaring as a big one whips by: the jump's s.wl)
+      const wl = G.ship.inWarp && G.seq && G.seq.kind === 'jump' ? G.seq.wl : null;
+      if (wl && wl.k > 0) {
+        R.sun.color.copy(wl.col); R.sun.intensity = wl.k; R.sun.position.set(40, 5, 0); R.sun.target.position.set(0, 1.5, 0);
+        R.hemi.color.lerp(wl.col, 0.5); R.hemi.intensity += 0.05 * wl.k;
       }
       SFX.setEnv('orbit');
       R.fx.exposure = 1.0;

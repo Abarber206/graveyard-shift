@@ -3847,7 +3847,7 @@ const G = {
         const top = 30 + 8 * s.band, rev = sstep(0.02, 0.3, u), off = sstep(0.62, 0.93, u);
         const v = top * (0.015 + 0.985 * Math.pow(rev, 1.6)) * (1 - 0.985 * off), sk = v / top;
         s.fly = (s.fly || 0) + v * Math.max(0, t - (s.flyT ?? t)); s.flyT = t;
-        H.uFly.value = s.fly; H.uTrail.value = 0.02 + v * 0.11; H.uHue.value = (t - J.punch) * 0.22;
+        H.uFly.value = s.fly; H.uTrail.value = 0.02 + v * 0.11; H.uHue.value = (t - J.punch) * 0.08 + s.fly * 0.006;
         H.uTime.value = 3 + (t - J.punch) * 1.3; H.uStreak.value = 1.2 * sstep(0, 0.06, u) * (1 - sstep(0.86, 1, u));
         // (the view widening with the speed, and the ship shaking with it, hardest on the further jumps)
         G.fovAdd = (14 + 2 * s.band) * sk + 4 * Math.sin(Math.PI * Math.min(1, u * 1.2));

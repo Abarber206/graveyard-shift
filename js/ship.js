@@ -2914,7 +2914,9 @@ const Ship = (() => {
                 float head = 0.25 + 0.75 * pow(clamp((th - thT) / max(thH - thT, 1e-5), 0.0, 1.0), 1.5);
                 float I = (w / sqrt(w2)) * exp(-(across * across + along * along) / w2) * head;
                 I *= (0.5 + 3.5 * h5 * h5 * h5) * smoothstep(zr, zr * 0.55, z) * smoothstep(-zr, -zr * 0.55, z);
-                vec3 tint = 0.55 + 0.45 * cos(6.2832 * (uHue + 0.3 * h1 + 0.12 * fk + vec3(0.0, 0.33, 0.67)));
+                // (each star's colour is set by how far down the throat it is, so bands of colour roll out at the ship
+                // through the field, one after another, as the hue itself drifts round)
+                vec3 tint = 0.55 + 0.45 * cos(6.2832 * (uHue + 0.06 * z + 0.15 * h1 + 0.1 * fk + vec3(0.0, 0.33, 0.67)));
                 glow += mix(vec3(1.0), tint, 0.85) * dop * I * uStreak;
               }
               // (the haze on the walls, its colour shifting with the stars', sliding out and back past as they do)

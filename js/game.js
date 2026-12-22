@@ -3838,14 +3838,20 @@ const G = {
         // (the world we're bound for straight down the middle at first, settling to where it really is from where we'll
         // come out)
         H.uFarQ.value.setFromMatrix4(_holeM.makeRotationFromQuaternion(_holeQ.setFromUnitVectors(_holeC.set(1, 0, 0), S.holeW).slerp(_holeI, sstep(0.1, 0.5, u))));
-        G.fovAdd = 16 * Math.sin(Math.PI * Math.min(1, u * 1.2)); Player.addShake(0.28 + 0.15 * Math.sin(Math.PI * u) + 0.1 * Math.sin(t * 7) ** 2);
         S.stars.material.uniforms.uFade.value = 0;
-        // (stars racing past: slow at first, then a rush, easing off as the far mouth comes up; their colours
-        // shifting all the way through)
-        const v = 5 + 45 * sstep(0, 0.3, u) * (1 - 0.6 * sstep(0.65, 1, u));
+        // (stars racing past. They start as points hanging still; the drive takes hold and they stretch into streaks
+        // and race out at the ship, faster and faster, the jump to light speed; nearing the far end it lets go and they
+        // shrink back to points before the window ahead opens up. The further the jump, the harder the rush: s.band,
+        // the drive's reach the jump takes, 1 to 4)
+        if (s.band == null) s.band = SITES[s.to] ? DRIVE.band(SITES[s.to].cost) : 2;
+        const top = 30 + 8 * s.band, rev = sstep(0.02, 0.3, u), off = sstep(0.62, 0.93, u);
+        const v = top * (0.015 + 0.985 * Math.pow(rev, 1.6)) * (1 - 0.985 * off), sk = v / top;
         s.fly = (s.fly || 0) + v * Math.max(0, t - (s.flyT ?? t)); s.flyT = t;
-        H.uFly.value = s.fly; H.uTrail.value = 0.3 + v * 0.1; H.uHue.value = (t - J.punch) * 0.22;
-        H.uTime.value = 3 + (t - J.punch) * 1.3; H.uStreak.value = 1.2 * sstep(0, 0.15, u) * (1 - sstep(0.75, 1, u));
+        H.uFly.value = s.fly; H.uTrail.value = 0.02 + v * 0.11; H.uHue.value = (t - J.punch) * 0.22;
+        H.uTime.value = 3 + (t - J.punch) * 1.3; H.uStreak.value = 1.2 * sstep(0, 0.06, u) * (1 - sstep(0.86, 1, u));
+        // (the view widening with the speed, and the ship shaking with it, hardest on the further jumps)
+        G.fovAdd = (14 + 2 * s.band) * sk + 4 * Math.sin(Math.PI * Math.min(1, u * 1.2));
+        Player.addShake(0.12 + (0.2 + 0.05 * s.band) * sk + 0.1 * Math.sin(t * 7) ** 2);
         R.fx.warp = 0.2 + 0.07 * Math.sin(t * 3.1);
       } else {
         if (!s.dropped) {

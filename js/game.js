@@ -3862,18 +3862,18 @@ const G = {
           if (n.z < -8) near.splice(i, 1); else s.nearLit += Math.exp(-n.z * n.z / 6) * (0.6 - n.R);
         }
         for (let i = 0; i < 4; i++) { const n = near[i]; H.uNear.value[i].set(n ? n.phi : 0, n ? n.R : 1, n ? n.z : 20, n ? sstep(12, 8, n.z) : 0); }
-        // (the light of it all pours in through the glass from ahead, in the stars' own shifting colour, brighter with
-        // the speed and flaring as a big one goes by: see environment())
+        H.uFly.value = s.fly; H.uTrail.value = 0.02 + v * 0.11; H.uHue.value = (t - J.punch) * 0.08 + s.fly * 0.006;
+        H.uTime.value = 3 + (t - J.punch) * 1.3; H.uStreak.value = 1.2 * sstep(0, 0.06, u) * (1 - sstep(0.86, 1, u));
         // (the mouth's rim sweeping out over the ship and away behind, going in; and the far one's, coming out)
         const cin = sstep(0, 0.1, u), cout = sstep(0.9, 1, u);
         if (cin < 1) H.uCross.value.set(0.15 + 2.6 * cin, 1.8 * (1 - cin));
         else if (cout > 0) H.uCross.value.set(0.15 + 2.6 * cout, 1.8 * Math.sin(Math.PI * Math.min(1, cout * 1.2)));
         else H.uCross.value.set(0, 0);
+        // (the light of it all pours in through the glass from ahead, in the stars' own shifting colour, brighter with
+        // the speed and flaring as a big one goes by: see environment())
         const wl = s.wl || (s.wl = { col: new THREE.Color(), k: 0 }), wh = H.uHue.value + 0.25;
         wl.col.setRGB(0.55 + 0.45 * Math.cos(TAU * wh), 0.55 + 0.45 * Math.cos(TAU * (wh + 0.33)), 0.55 + 0.45 * Math.cos(TAU * (wh + 0.67)));
         wl.k = Math.min(1, H.uStreak.value) * (0.8 + 2.6 * sk + 10 * s.nearLit);
-        H.uFly.value = s.fly; H.uTrail.value = 0.02 + v * 0.11; H.uHue.value = (t - J.punch) * 0.08 + s.fly * 0.006;
-        H.uTime.value = 3 + (t - J.punch) * 1.3; H.uStreak.value = 1.2 * sstep(0, 0.06, u) * (1 - sstep(0.86, 1, u));
         // (the view widening with the speed, and the ship shaking with it, hardest on the further jumps)
         G.fovAdd = (14 + 2 * s.band) * sk + 4 * Math.sin(Math.PI * Math.min(1, u * 1.2));
         Player.addShake(0.12 + (0.2 + 0.05 * s.band) * sk + 0.1 * Math.sin(t * 7) ** 2);

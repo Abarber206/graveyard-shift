@@ -3251,7 +3251,7 @@ const G = {
       gale = 1.5 * (G.seq.gale || 0);
     } else if (G.seq && G.seq.kind === 'jump') {
       // (dropping out, the drive's roar gives way to the long braking burn in, dying away as the ship settles into orbit)
-      const t = G.seq.t; level = t < JUMP.punch ? 0.25 + 0.6 * (t / JUMP.punch) ** 2 : t < JUMP.drop ? 0.75 : 0.75 * Math.max(0, 1 - (t - JUMP.drop) / 2.5) + 0.45 * sstep(JUMP.drop + 0.8, JUMP.drop + 2, t) * (1 - sstep(JUMP.end - 4, JUMP.end - 0.5, t));
+      const t = G.seq.t; level = t < JUMP.punch ? 0.25 + 0.6 * (t / JUMP.punch) ** 2 : t < JUMP.drop ? 0.5 + 0.4 * (G.seq.sk ?? 0.6) : 0.75 * Math.max(0, 1 - (t - JUMP.drop) / 2.5) + 0.45 * sstep(JUMP.drop + 0.8, JUMP.drop + 2, t) * (1 - sstep(JUMP.end - 4, JUMP.end - 0.5, t));
     }
     SFX.setThrust(level, inside, gale, S.group.position);
   },
@@ -3845,7 +3845,7 @@ const G = {
         // the drive's reach the jump takes, 1 to 4)
         if (s.band == null) s.band = SITES[s.to] ? DRIVE.band(SITES[s.to].cost) : 2;
         const top = 30 + 8 * s.band, rev = sstep(0.02, 0.3, u), off = sstep(0.62, 0.93, u);
-        const v = top * (0.015 + 0.985 * Math.pow(rev, 1.6)) * (1 - 0.985 * off), sk = v / top;
+        const v = top * (0.015 + 0.985 * Math.pow(rev, 1.6)) * (1 - 0.985 * off), sk = s.sk = v / top;
         const dfly = v * Math.max(0, t - (s.flyT ?? t)); s.fly = (s.fly || 0) + dfly; s.flyT = t;
         // (now and then, at speed, a big star comes at the ship close in and whips past the glass, flaring, lighting the
         // cabin and jolting the ship as it goes by: s.near, drawn by the throat (uNear); just for the look, so each of
@@ -3857,6 +3857,7 @@ const G = {
         }
         for (let i = near.length - 1; i >= 0; i--) {
           const n = near[i]; n.z -= dfly * 1.3;
+          if (!n.heard && n.z < 0.3 + v * 1.3 * 0.3) { n.heard = true; SFX.play('warp_pass', null, { vol: 0.55 + 0.6 * (0.55 - n.R) }); }
           if (!n.by && n.z < 0.3) { n.by = true; Player.addShake(0.3); R.fx.flash = Math.max(R.fx.flash, 0.05); }
           if (n.z < -8) near.splice(i, 1); else s.nearLit += Math.exp(-n.z * n.z / 6) * (0.6 - n.R);
         }

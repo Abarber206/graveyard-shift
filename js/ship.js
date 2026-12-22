@@ -2802,14 +2802,14 @@ const Ship = (() => {
       this.holeU = {
         tSky: { value: null }, tFar: { value: null }, uFarMix: { value: 0 }, uMode: { value: 0 }, uP: { value: V(400, 0, 0) }, uA: { value: 0 }, uL: { value: new THREE.Vector2(HOLE.L, 0) },
         uBend: { value: new THREE.Vector2(HOLE.bend, HOLE.mass) }, uTexel: { value: 0.003 }, uK: { value: 0 }, uGlint: { value: 0 },
-        uTwist: { value: HOLE.twist }, uTime: { value: 0 }, uRim: { value: 0 }, uShock: { value: new THREE.Vector2(0, 1) }, uStreak: { value: 0 }, uFly: { value: 0 }, uTrail: { value: 0 }, uHue: { value: 0 }, uNear: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 1, 20, 0)) },
+        uTwist: { value: HOLE.twist }, uTime: { value: 0 }, uRim: { value: 0 }, uShock: { value: new THREE.Vector2(0, 1) }, uStreak: { value: 0 }, uFly: { value: 0 }, uTrail: { value: 0 }, uHue: { value: 0 }, uNear: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 1, 20, 0)) }, uCross: { value: new THREE.Vector2(0, 0) },
         uFarM: { value: new THREE.Matrix3() }, uFarQ: { value: new THREE.Matrix3() }, uFarSun: { value: V(0, 1, 0) }, uGal: { value: V(0, 0, 1) }, tObj: { value: null }, uObj: { value: 0 },
       };
       this.hole = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), new THREE.ShaderMaterial({
         uniforms: this.holeU,
         vertexShader: 'varying vec3 vD; void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vD = wp.xyz - cameraPosition; gl_Position = projectionMatrix * viewMatrix * wp; }',
         fragmentShader: `uniform samplerCube tSky, tFar, tObj; uniform float uMode, uA, uTexel, uK, uGlint, uFarMix, uObj, uTwist, uTime, uRim, uStreak, uFly, uTrail, uHue; uniform vec2 uL, uBend, uShock;
-          uniform vec3 uP, uFarSun, uGal; uniform mat3 uFarM, uFarQ; uniform vec4 uNear[4]; varying vec3 vD;
+          uniform vec3 uP, uFarSun, uGal; uniform mat3 uFarM, uFarQ; uniform vec4 uNear[4]; uniform vec2 uCross; varying vec3 vD;
           float hs(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
           float vn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
             return mix(mix(mix(hs(i), hs(i + vec3(1.0, 0.0, 0.0)), f.x), mix(hs(i + vec3(0.0, 1.0, 0.0)), hs(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
@@ -2934,6 +2934,10 @@ const Ship = (() => {
                   glow += mix(vec3(1.0), tint, 0.5) * (I * 7.0 + 0.6 * exp(-hd * 28.0) + 0.14 * exp(-hd * 7.0)) * nr.w * uStreak;
                 }
               }
+              // (going through a mouth, its burning rim sweeps out over the ship from ahead and away round behind: a ring
+              // of light at uCross.x radians off the nose, uCross.y bright, split blue inside and red outside)
+              if (uCross.y > 0.0) { float cr = th - uCross.x, cw = 0.02 + 0.035 * uCross.x;
+                glow += mix(vec3(0.4, 0.65, 1.7), vec3(1.7, 0.6, 0.3), smoothstep(-cw, cw, cr)) * exp(-cr * cr / (cw * cw)) * uCross.y; }
               // (the haze on the walls, its colour shifting with the stars', sliding out and back past as they do)
               float hz = vn(vec3(cos(phi) * 2.5, sin(phi) * 2.5, log(1.0 + wind) * 1.6 - uFly * 0.05));
               glow += (0.55 + 0.45 * cos(6.2832 * (uHue + 0.5 + vec3(0.0, 0.33, 0.67)))) * hz * hz * 0.06 * wall;

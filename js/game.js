@@ -3863,6 +3863,11 @@ const G = {
         for (let i = 0; i < 4; i++) { const n = near[i]; H.uNear.value[i].set(n ? n.phi : 0, n ? n.R : 1, n ? n.z : 20, n ? sstep(12, 8, n.z) : 0); }
         // (the light of it all pours in through the glass from ahead, in the stars' own shifting colour, brighter with
         // the speed and flaring as a big one goes by: see environment())
+        // (the mouth's rim sweeping out over the ship and away behind, going in; and the far one's, coming out)
+        const cin = sstep(0, 0.1, u), cout = sstep(0.9, 1, u);
+        if (cin < 1) H.uCross.value.set(0.15 + 2.6 * cin, 1.8 * (1 - cin));
+        else if (cout > 0) H.uCross.value.set(0.15 + 2.6 * cout, 1.8 * Math.sin(Math.PI * Math.min(1, cout * 1.2)));
+        else H.uCross.value.set(0, 0);
         const wl = s.wl || (s.wl = { col: new THREE.Color(), k: 0 }), wh = H.uHue.value + 0.25;
         wl.col.setRGB(0.55 + 0.45 * Math.cos(TAU * wh), 0.55 + 0.45 * Math.cos(TAU * (wh + 0.33)), 0.55 + 0.45 * Math.cos(TAU * (wh + 0.67)));
         wl.k = Math.min(1, H.uStreak.value) * (0.8 + 2.6 * sk + 10 * s.nearLit);
@@ -3877,7 +3882,7 @@ const G = {
           // (out of the far mouth; it's behind us now, the old sky in it)
           s.dropped = true; SFX.play('warp_out', null, { vol: 1 });
           S.inWarp = false; G.jumping = false; G.applyRunVisuals(); S.arrive = 0;
-          H.uMode.value = 0; S.holeTurn(); H.uStreak.value = 0; for (const q of H.uNear.value) q.w = 0; R.fx.flash = Math.max(R.fx.flash, 0.25); Player.addShake(0.5);
+          H.uMode.value = 0; S.holeTurn(); H.uStreak.value = 0; for (const q of H.uNear.value) q.w = 0; H.uCross.value.set(0, 0); R.fx.flash = Math.max(R.fx.flash, 0.25); Player.addShake(0.5);
         }
         const u = (t - J.drop) / (J.end - J.drop), b = t - J.drop;
         G.fovAdd = 8 * (1 - sstep(0, 0.4, b)); Player.addShake(0.25 * (1 - u));
